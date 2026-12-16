@@ -4,15 +4,7 @@ import type { WsiHiveElectrobunRPC } from '../shared/electrobun-rpc'
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let id: ReturnType<typeof setTimeout>
   const timeout = new Promise<never>((_, reject) => {
-    id = setTimeout(
-      () =>
-        reject(
-          new Error(
-            `${label} (${ms}ms). Electrobun uses ws://localhost for RPC — ensure nothing blocks it and rebuild the renderer (npm run electrobun:renderer).`,
-          ),
-        ),
-      ms,
-    )
+    id = setTimeout(() => reject(new Error(`${label} timed out after ${ms} ms.`)), ms)
   })
   return Promise.race([promise, timeout]).finally(() => {
     clearTimeout(id)

@@ -64,7 +64,7 @@ const rpc = BrowserView.defineRPC<WsiHiveElectrobunRPC>({
   },
 })
 
-function electorobunViewsRoot(): string {
+function electrobunViewsRoot(): string {
   const marker = join('renderer', 'index.html')
   const metaDir = dirname(fileURLToPath(import.meta.url))
   const candidates = [
@@ -89,7 +89,7 @@ function electorobunViewsRoot(): string {
   return candidates[0]
 }
 
-const viewsRoot = electorobunViewsRoot()
+const viewsRoot = electrobunViewsRoot()
 
 const titleBarStyle =
   process.platform === 'darwin' || process.platform === 'win32'

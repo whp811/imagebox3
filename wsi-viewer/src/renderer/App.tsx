@@ -404,7 +404,7 @@ export default function App({ electrobunSilentRecover = false }: AppProps) {
       return
     }
     if (!window.wsiApi) {
-      setErr('wsiApi missing (not running in a desktop shell)')
+      setErr('This window cannot access your slides. Close it and reopen the WSI Hive app.')
       return
     }
     window.wsiApi

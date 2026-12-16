@@ -13,7 +13,7 @@ try {
   needBuild = true
 }
 
-function electobunCspNeedsRebuild() {
+function electrobunCspNeedsRebuild() {
   try {
     const html = fs.readFileSync(indexHtml, 'utf8')
     // Older builds blocked the local RPC socket.
@@ -23,7 +23,7 @@ function electobunCspNeedsRebuild() {
   }
 }
 
-function electobunHtmlCrossoriginStale() {
+function hasCrossoriginAttribute() {
   try {
     const html = fs.readFileSync(indexHtml, 'utf8')
     // WKWebView blocks crossorigin modules on views://.
@@ -33,18 +33,16 @@ function electobunHtmlCrossoriginStale() {
   }
 }
 
-if (!needBuild && electobunHtmlCrossoriginStale()) {
+if (!needBuild && hasCrossoriginAttribute()) {
   needBuild = true
 }
 
-if (!needBuild && electobunCspNeedsRebuild()) {
+if (!needBuild && electrobunCspNeedsRebuild()) {
   needBuild = true
 }
 
 if (needBuild) {
-  console.warn(
-    '[wsi-hive] Electrobun renderer missing or outdated (dist-electrobun/index.html); running npm run electrobun:renderer…',
-  )
+  console.warn('[wsi-hive] Rebuilding the Electrobun renderer.')
   execSync('npm run electrobun:renderer', { cwd: root, stdio: 'inherit' })
 }
 

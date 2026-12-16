@@ -47,6 +47,7 @@ function ElectrobunBootstrapGate() {
       })
       .catch((err: unknown) => {
         if (cancelled) return
+        console.error('[wsi-hive] Electrobun startup failed', err)
         setFailMessage(err instanceof Error ? err.message : String(err))
         setPhase('fail')
       })
@@ -73,7 +74,6 @@ function ElectrobunBootstrapGate() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-white px-6 text-center text-sm text-slate-700">
         <p className="font-medium text-slate-900">Starting WSI Hive…</p>
-        <p className="max-w-sm text-xs text-slate-500">Connecting to the Electrobun native shell.</p>
       </div>
     )
   }
@@ -81,8 +81,12 @@ function ElectrobunBootstrapGate() {
   if (phase === 'fail') {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white px-6 text-center">
-        <p className="text-sm font-medium text-red-900">Could not connect to the app shell</p>
-        <pre className="max-w-xl whitespace-pre-wrap text-left font-mono text-xs text-slate-800">{failMessage}</pre>
+        <p className="text-sm font-medium text-red-900">WSI Hive couldn't start</p>
+        <p className="max-w-sm text-sm">Close the app and try again. If this keeps happening, contact UHN.</p>
+        <details className="max-w-xl text-left text-xs text-slate-800">
+          <summary className="cursor-pointer">Error details</summary>
+          <pre className="mt-2 whitespace-pre-wrap break-words font-mono">{failMessage}</pre>
+        </details>
       </div>
     )
   }
