@@ -38,6 +38,7 @@
     }
 
     body {
+      overflow-wrap: anywhere;
       margin: 0;
       background: var(--paper);
       color: var(--text);
@@ -120,7 +121,7 @@
       box-shadow: var(--shadow);
     }
 
-    .start-panel h2 {
+    .start-panel h1 {
       margin: 0 0 8px;
       color: var(--ink);
       font-size: 1.35rem;
@@ -150,32 +151,12 @@
       gap: 16px;
     }
 
-    .launcher {
-      display: grid;
-      gap: 10px;
-      padding: 14px;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      background: var(--paper);
-    }
-
-    .launcher h3 {
-      margin: 0;
-      color: var(--ink);
-      font-size: 1.05rem;
-    }
-
     .platform-icon {
       width: 20px;
       height: 20px;
       flex: 0 0 auto;
       display: block;
       object-fit: contain;
-    }
-
-    .button-row {
-      display: grid;
-      gap: 8px;
     }
 
     .button {
@@ -197,7 +178,7 @@
       overflow-wrap: anywhere;
     }
 
-    .helper {
+    .start-panel .helper {
       margin: 14px 0 0;
       padding: 14px 16px;
       border: 1px solid var(--line);
@@ -256,7 +237,8 @@
     }
 
     #windows-steps,
-    #mac-steps {
+    #mac-steps,
+    #linux-steps {
       scroll-margin-top: 20px;
     }
 
@@ -355,17 +337,6 @@
       overflow: hidden;
     }
 
-    .screenshot-space {
-      min-height: 230px;
-      display: grid;
-      place-items: center;
-      padding: 22px;
-      color: var(--quiet);
-      text-align: center;
-      border-bottom: 1px solid var(--line);
-      background: var(--surface);
-    }
-
     figcaption {
       padding: 13px 15px;
       color: var(--muted);
@@ -448,7 +419,6 @@
       }
 
       .start-panel,
-      .launcher,
       .plain-box,
       .notice {
         min-width: 0;
@@ -505,36 +475,28 @@
   <header class="hero">
     <div class="page hero-grid">
       <figure class="app-preview">
-        <img src=".wsi-hive/start-here-assets/wsi-hive-preview.png" alt="WSI Hive app showing the slide list and image viewer, with specimen identifiers obscured">
+        <img src=".wsi-hive/start-here-assets/wsi-hive-preview.png" alt="WSI Hive with a list of slides on the left and the selected image on the right.">
       </figure>
 
       <aside class="start-panel" aria-labelledby="quick-start-title">
-        <h2 id="quick-start-title">Open WSI Hive</h2>
-        <p class="launch-note">Browsers cannot start the app from this page. Choose your computer below for step-by-step instructions.</p>
+        <h1 id="quick-start-title">Open WSI Hive</h1>
+        <p class="launch-note">Choose your computer for instructions. You'll open the app from the USB drive.</p>
 
         <div class="launch-group">
-          <div class="launcher">
-            <h3>Windows</h3>
-            <div class="button-row">
-              <a class="button" href="#windows-steps">
-                <span>How to open on Windows</span>
-                <img class="platform-icon" src=".wsi-hive/start-here-assets/platform-windows.svg" alt="" aria-hidden="true">
-              </a>
-            </div>
-          </div>
-
-          <div class="launcher">
-            <h3>Mac</h3>
-            <div class="button-row">
-              <a class="button" href="#mac-steps">
-                <span>How to open on Mac</span>
-                <img class="platform-icon" src=".wsi-hive/start-here-assets/platform-mac.svg" alt="" aria-hidden="true">
-              </a>
-            </div>
-          </div>
+          <a class="button" href="#windows-steps">
+            <img class="platform-icon" src=".wsi-hive/start-here-assets/platform-windows.svg" alt="">
+            Windows instructions
+          </a>
+          <a class="button" href="#mac-steps">
+            <img class="platform-icon" src=".wsi-hive/start-here-assets/platform-mac.svg" alt="">
+            Mac instructions
+          </a>
+          <!-- universal -->
+          <a class="button" href="#linux-steps">Linux instructions</a>
+          <!-- /universal -->
         </div>
 
-        <p class="helper">Your computer may ask if you trust this app. This can happen with apps on flash drives. Only continue if this drive came from UHN or another trusted source.</p>
+        <p class="helper">WSI Hive works offline. Use a computer you trust. If you're unsure where the drive came from, <a href="#contact">contact UHN</a> before opening the app.</p>
       </aside>
     </div>
   </header>
@@ -542,120 +504,97 @@
   <nav class="page toc" aria-labelledby="contents-title">
     <h2 id="contents-title">On this page</h2>
     <ol>
-      <li><a href="#before">Before You Start</a></li>
-      <li><a href="#run">How to Open WSI Hive</a></li>
-      <li><a href="#use">How to Use WSI Hive</a></li>
-      <li><a href="#warning">Important Medical and Privacy Notice</a></li>
-      <li><a href="#care">How to Care for the Flash Drive</a></li>
-      <li><a href="#help">If You Need Help</a></li>
+      <li><a href="#before">Before you start</a></li>
+      <li><a href="#run">Open the app</a></li>
+      <li><a href="#use">View a slide</a></li>
+      <li><a href="#warning">Medical and privacy notice</a></li>
+      <li><a href="#care">Eject and store the drive</a></li>
+      <li><a href="#help">Troubleshooting</a></li>
       <li><a href="#contact">Contact UHN</a></li>
     </ol>
   </nav>
 
   <main class="page">
     <section id="before" aria-labelledby="before-title">
-      <h2 id="before-title">Before You Start</h2>
+      <h2 id="before-title">Before you start</h2>
       <div class="two-col">
         <div class="plain-box">
-          <h3>What is on the flash drive?</h3>
-          <ul>
-            <li>This guide, called <code>Start Here.html</code>.</li>
-            <li><strong>WSI Hive.exe</strong> for Windows.</li>
-            <li><strong>WSI Hive.app</strong> for Mac.</li>
-            <li>A folder called <code>Slides</code>, if slide files are included.</li>
-          </ul>
-          <p class="small">To move slides to another drive, copy the entire <code>Slides</code> folder. Please do not move, rename, or delete the app files or this guide unless UHN tells you to.</p>
+          <h3>What's on the drive?</h3>
+          <p>You'll find this guide (<code>Start Here.html</code>), the app and a folder called <code>Slides</code>. WSI Hive looks in that folder for your images.</p>
+          <p class="small">Leave the files together. If UHN asks you to copy slides, copy the entire <code>Slides</code> folder so the labels stay with the images.</p>
         </div>
 
         <div class="plain-box">
-          <h3>Computer requirements</h3>
+          <h3>What you'll need</h3>
+          <p>Use a computer that allows you to open apps from a USB drive.</p>
           <ul>
-            <li>Windows 10 or Windows 11.</li>
-            <li>macOS 11 Big Sur or newer.</li>
-            <li>Permission to open an app from a flash drive.</li>
+            <li>Windows 10 or 11</li>
+            <li>macOS 11 (Big Sur) or later</li>
+            <!-- universal -->
+            <li>Linux, if the drive includes the Linux app</li>
+            <!-- /universal -->
           </ul>
-          <p class="small">Older computers or older USB ports may run more slowly with large slide files.</p>
         </div>
       </div>
     </section>
 
     <section id="run" aria-labelledby="run-title">
-      <h2 id="run-title">How to Open WSI Hive</h2>
+      <h2 id="run-title">Open the app</h2>
 
-      <h3 id="windows-steps">Windows steps</h3>
+      <h3 id="windows-steps">Windows</h3>
       <ol>
-        <li>Put the flash drive into your computer.</li>
-        <li>Open <strong>File Explorer</strong>.</li>
-        <li>Click the flash drive name.</li>
+        <li>Plug in the USB drive and open <strong>File Explorer</strong>.</li>
+        <li>Select the drive under <strong>This PC</strong>.</li>
         <li>Double-click <strong>WSI Hive.exe</strong>.</li>
-        <li>Open this guide anytime from the same folder if you need help.</li>
       </ol>
 
-      <details>
-        <summary>If Windows shows a security message</summary>
-        <ol>
-          <li>Check that the flash drive came from UHN or another trusted source.</li>
-          <li>If you see <strong>Windows protected your PC</strong>, click <strong>More info</strong>.</li>
-          <li>Click <strong>Run anyway</strong>, if your computer allows it.</li>
-          <li>If your workplace or antivirus software blocks the app, ask your IT team or contact UHN.</li>
-        </ol>
-      </details>
-
-      <h3 id="mac-steps">Mac steps</h3>
+      <h3 id="mac-steps">Mac</h3>
       <ol>
-        <li>Put the flash drive into your Mac.</li>
-        <li>Open <strong>Finder</strong>.</li>
-        <li>Click the flash drive name.</li>
-        <li>Double-click <strong>WSI Hive.app</strong>. Finder may show it as <strong>WSI Hive</strong>.</li>
-        <li>If asked, choose to open or allow the app.</li>
-        <li>Open this guide anytime from the same folder if you need help.</li>
+        <li>Plug in the USB drive. Open <strong>Finder</strong> and select the drive in the sidebar.</li>
+        <li>Double-click <strong>WSI Hive.app</strong>.<!-- standard --> Finder may show it as <strong>WSI Hive</strong>.<!-- /standard --></li>
       </ol>
 
+      <!-- standard -->
       <div class="screenshot-grid" aria-label="Mac screenshots for opening WSI Hive">
         <figure>
-          <img src=".wsi-hive/start-here-assets/start-app-mac-drive.png" alt="Mac desktop with a flash drive icon named Container and an arrow pointing to it.">
-          <figcaption><strong>Step 1:</strong> Double-click the flash drive icon on the Desktop.</figcaption>
+          <img src=".wsi-hive/start-here-assets/start-app-mac-drive.png" alt="The drive named Container on a Mac desktop.">
+          <figcaption>You can also open the drive from your desktop. Your drive may have a different name.</figcaption>
         </figure>
         <figure>
-          <img src=".wsi-hive/start-here-assets/start-app-mac-icon.png" alt="Mac Finder window for the Container flash drive with the UHN leaf app icon highlighted.">
-          <figcaption><strong>Step 2:</strong> Double-click the <img class="inline-leaf" src=".wsi-hive/start-here-assets/uhn-leaf.png" alt="UHN leaf"> icon inside the flash drive.</figcaption>
+          <img src=".wsi-hive/start-here-assets/start-app-mac-icon.png" alt="The WSI Hive app highlighted in Finder.">
+          <figcaption>Look for the <img class="inline-leaf" src=".wsi-hive/start-here-assets/uhn-leaf.png" alt="UHN leaf"> icon in Finder and double-click it.</figcaption>
         </figure>
       </div>
+      <!-- /standard -->
+      <!-- universal -->
+      <h3 id="linux-steps">Linux</h3>
+      <ol>
+        <li>Plug in the USB drive and open it in your file manager.</li>
+        <li>Run <strong>WSI-Hive-Linux.sh</strong>. If the file opens as text, open a terminal in the drive folder and run <code>bash WSI-Hive-Linux.sh</code>.</li>
+      </ol>
+      <!-- /universal -->
 
-      <details>
-        <summary>If your Mac says the app cannot be opened</summary>
-        <ol>
-          <li>Check that the flash drive came from UHN or another trusted source.</li>
-          <li>In Finder, hold the <strong>Control</strong> key and click the app or command file.</li>
-          <li>Click <strong>Open</strong>.</li>
-          <li>If asked again, click <strong>Open</strong>.</li>
-          <li>If your Mac is managed by an organization, you may need help from your IT team.</li>
-        </ol>
-      </details>
+      <p class="small">If your computer blocks the app or shows a warning, see <a href="#help">Troubleshooting</a>.</p>
     </section>
 
     <section id="use" aria-labelledby="use-title">
-      <h2 id="use-title">How to Use WSI Hive</h2>
+      <h2 id="use-title">View a slide</h2>
       <ol>
-        <li>When WSI Hive opens, read the notice on the screen.</li>
-        <li>If you understand the notice, check the box and click <strong>Confirm and Continue to Viewer</strong>.</li>
-        <li>The app will look for slides in the <code>Slides</code> folder on this flash drive.</li>
-        <li>Click a slide in the list on the left side.</li>
-        <li>Use your mouse wheel or trackpad to zoom in and out.</li>
-        <li>Click and drag the slide image to move around.</li>
+        <li>If the notice appears, read it. If you understand it, check the box and click <strong>Confirm and Continue to Viewer</strong>.</li>
+        <li>Wait for the list on the left to load, then click a slide.</li>
+        <li>Scroll with your mouse wheel or trackpad to zoom in or out.</li>
+        <li>Click and drag the image to see another area.</li>
       </ol>
+      <p>Use the arrow beside <strong>Slides</strong> to hide the list. Click the arrow at the left edge to bring it back.</p>
 
       <figure class="usage-guide-image">
-        <img src=".wsi-hive/start-here-assets/how-to-use-cards.png" alt="Two WSI Hive instructions: pick a slide thumbnail in the sidebar, then inspect the tissue by zooming and dragging.">
+        <img src=".wsi-hive/start-here-assets/how-to-use-cards.png" alt="Select a slide from the list, then scroll to zoom and drag to move around the image.">
       </figure>
 
       <div class="notice">
-        <h3>If you do not see any slides</h3>
-        <p>Click <strong>Slides</strong> at the top of the slide list to scan again. If slides still do not appear, do not move files or create new folders. Contact UHN for help.</p>
+        <h3>Is the list empty?</h3>
+        <p>Click <strong>Slides</strong> at the top of the list to check the folder again. If the list stays empty, <a href="#contact">contact UHN</a>. Leave the files and folders where they are.</p>
       </div>
-
-      <h3>If you need to find the slide folder</h3>
-      <p>The slide folder is called <code>Slides</code> and sits on the flash drive next to the apps and this guide. Please do not rename it or move it.</p>
     </section>
 
     <section id="warning" aria-labelledby="warning-title">
@@ -677,80 +616,51 @@
     </section>
 
     <section id="care" aria-labelledby="care-title">
-      <h2 id="care-title">How to Care for the Flash Drive</h2>
+      <h2 id="care-title">Eject and store the drive</h2>
+      <p>Read the steps for your computer, then quit WSI Hive and close this guide.</p>
       <ul>
-        <li>Do not delete, rename, or move files unless UHN tells you to.</li>
-        <li>Do not format the flash drive.</li>
-        <li>Do not remove the flash drive while WSI Hive is open.</li>
-        <li>Close WSI Hive before removing the flash drive.</li>
-        <li>Safely eject the flash drive before taking it out. On Windows, right-click the drive and choose <strong>Eject</strong>. On a Mac, click the eject button beside the drive name in Finder.</li>
-        <li>Keep the flash drive in a secure place.</li>
+        <li>On Windows, right-click the drive in File Explorer and choose <strong>Eject</strong>.</li>
+        <li>On a Mac, click the eject button beside the drive name in Finder.</li>
+        <!-- universal -->
+        <li>On Linux, use the eject option in your file manager.</li>
+        <!-- /universal -->
       </ul>
+      <p>Wait until the computer finishes ejecting the drive, then unplug it and store it somewhere secure. Don't format the drive or rename, move or delete its files.</p>
     </section>
 
     <section id="help" aria-labelledby="help-title">
-      <h2 id="help-title">If You Need Help</h2>
+      <h2 id="help-title">Troubleshooting</h2>
 
       <details open>
-        <summary>The app does not open</summary>
-        <ol>
-          <li>On Windows, try double-clicking <strong>WSI Hive.exe</strong> in File Explorer.</li>
-          <li>On Mac, try double-clicking <strong>WSI Hive.app</strong> in Finder.</li>
-          <li>Restart the computer and try again.</li>
-          <li>If it still does not open, contact UHN.</li>
-        </ol>
+        <summary>The app won't open</summary>
+        <p>Open the drive on your computer and follow the <a href="#run">steps for your system</a>. The buttons on this page only show instructions.</p>
+        <p>If you see a security warning, stop and check with UHN. On a work computer, ask your IT team for help. Have the exact warning message handy.</p>
       </details>
 
       <details>
-        <summary>A security warning appears</summary>
-        <p>This can happen with apps on flash drives. Only continue if the drive came from UHN or another trusted source. If the computer belongs to your workplace, your IT team may need to help.</p>
+        <summary>I can't find the Slides folder</summary>
+        <p>Look for <code>Slides</code> in the same folder as <code>Start Here.html</code>. If it's missing, <a href="#contact">contact UHN</a>. Creating a new folder won't restore the images.</p>
       </details>
 
       <details>
-        <summary>I cannot find the Slides folder</summary>
-        <p>Look on the flash drive for a folder named <code>Slides</code> next to <strong>WSI Hive.exe</strong>, <strong>WSI Hive.app</strong>, and this guide. Do not create a new folder or move files. Contact UHN if the app cannot find your slides.</p>
+        <summary>The image takes a long time to load</summary>
+        <p>Large slides can take a while to open, especially on older USB drives. Close other apps you aren't using and let the image come into focus before zooming again.</p>
       </details>
 
       <details>
-        <summary>The app is slow</summary>
-        <ul>
-          <li>Large slide files can take time to load.</li>
-          <li>Use a USB 3.0 or USB-C port if you have one.</li>
-          <li>Close other programs you are not using.</li>
-          <li>Wait a few moments before zooming again.</li>
-        </ul>
+        <summary>My computer doesn't recognize the drive</summary>
+        <p>Try another USB port or another computer you trust. If the computer asks to format the drive, cancel and <a href="#contact">contact UHN</a>.</p>
       </details>
 
       <details>
-        <summary>The flash drive is not detected</summary>
-        <ol>
-          <li>Try another USB port.</li>
-          <li>Try another trusted computer, if one is available.</li>
-          <li>Do not format the drive.</li>
-          <li>Contact UHN.</li>
-        </ol>
-      </details>
-
-      <h3>Common questions</h3>
-      <details>
-        <summary>Can I copy the app to my computer?</summary>
-        <p>Please use the app from the flash drive unless UHN tells you otherwise. Copying files may create privacy or version problems.</p>
-      </details>
-
-      <details>
-        <summary>Can I delete the Slides folder?</summary>
-        <p>No. The app needs the slide files in that folder.</p>
-      </details>
-
-      <details>
-        <summary>Can I use this on both Windows and Mac?</summary>
-        <p>Yes, if both app versions are included on the flash drive. Use the Windows file on a Windows computer and the Mac file on a Mac.</p>
+        <summary>Can I use another computer?</summary>
+        <p>Yes, if the drive includes the app for that computer. Open the app directly from the drive. Copying the files to a computer can leave a copy of your records there.</p>
       </details>
     </section>
 
     <section id="contact" aria-labelledby="contact-title">
       <h2 id="contact-title">Contact UHN</h2>
-      <p>If you need help, contact the UHN Laboratory Medicine Program.</p>
+      <p>For help with the drive or the viewer, contact the UHN Laboratory Medicine Program.</p>
 
       <div class="contact-list">
         <div>
@@ -763,12 +673,12 @@
         </div>
       </div>
 
-      <h3>When you ask for help, please include:</h3>
+      <h3>What to have ready</h3>
       <ul>
-        <li>Whether you are using Windows or Mac.</li>
-        <li>The message you see on the screen, if there is one.</li>
-        <li>The flash drive label or version, if you can find it.</li>
-        <li>Whether the <code>Slides</code> folder is visible.</li>
+        <li>The type of computer you're using</li>
+        <li>What happened when you tried to open the app, including any error message</li>
+        <li>Whether you can see the <code>Slides</code> folder</li>
+        <li>The drive label or version number, if you have it</li>
       </ul>
     </section>
 

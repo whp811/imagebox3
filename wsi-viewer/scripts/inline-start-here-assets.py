@@ -53,10 +53,16 @@ def main() -> None:
             raise SystemExit(f"Missing asset: {path}")
         return data_uri_for(path)
 
+    edition = "universal" if args.universal else "standard"
+    text = re.sub(
+        r"<!-- (standard|universal) -->(.*?)<!-- /\1 -->",
+        lambda block: block[2] if block[1] == edition else "",
+        text,
+        flags=re.DOTALL,
+    )
     if args.universal:
         text = text.replace("WSI Hive.exe", "WSI-Hive-Windows.bat")
         text = text.replace("WSI Hive.app", "WSI-Hive-macOS.command")
-        text = text.replace(" Finder may show it as <strong>WSI Hive</strong>.", "")
     out = pattern.sub(repl, text)
     output.write_text(out, encoding="utf-8")
     print(f"Wrote {output} (embedded assets from {ASSETS})")

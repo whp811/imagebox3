@@ -213,12 +213,12 @@ function UsageGuide({ onClose }: { onClose: () => void }) {
           <CircleHelp className="h-5 w-5 shrink-0 text-[#1d335c]" aria-hidden="true" />
           <div className="min-w-0">
             <h2 id="usage-guide-title" className="text-sm font-bold">How to use WSI Hive</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">Select, then inspect your whole-slide images.</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">For more room, click the arrow beside Slides to hide the list.</p>
           </div>
           <button
             type="button"
             className="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card transition-colors hover:bg-background focus:outline-none focus:ring-2 focus:ring-[#1d335c] focus:ring-offset-2"
-            aria-label="Close how to use guide"
+            aria-label="Close guide"
             onClick={onClose}
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -230,7 +230,7 @@ function UsageGuide({ onClose }: { onClose: () => void }) {
             <section className="rounded-lg border border-[#d9dde2] bg-[#f6f7f8] p-4">
               <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#4f565d]">
                 <PanelLeft className="h-4 w-4" aria-hidden="true" />
-                Pick a Slide
+                Open a slide
               </div>
               <div className="mt-4 grid min-h-32 grid-cols-[72px_1fr] overflow-hidden rounded-md border border-[#dfe3e8] bg-white">
                 <div className="space-y-2 border-r border-[#e4e7eb] p-2">
@@ -246,13 +246,13 @@ function UsageGuide({ onClose }: { onClose: () => void }) {
                   <MousePointer2 className="h-10 w-10 text-[#5f6468]" aria-hidden="true" />
                 </div>
               </div>
-              <p className="mt-3 text-xs leading-5 text-[#4b5563]">Choose a slide thumbnail in the sidebar to open it in the viewer.</p>
+              <p className="mt-3 text-xs leading-5 text-[#4b5563]">Click a slide in the list on the left. If the list is empty, click Slides to check the folder again.</p>
             </section>
 
             <section className="rounded-lg border border-[#d9dde2] bg-[#f6f7f8] p-4">
               <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#4f565d]">
                 <ScanSearch className="h-4 w-4" aria-hidden="true" />
-                Inspect
+                Zoom and move around
               </div>
               <div className="mt-4 rounded-md border border-[#dfe3e8] bg-white p-3">
                 <div className="relative h-28 overflow-hidden rounded bg-[#f7f7f7]">
@@ -265,7 +265,7 @@ function UsageGuide({ onClose }: { onClose: () => void }) {
                   <Hand className="h-5 w-5" aria-label="Pan" />
                 </div>
               </div>
-              <p className="mt-3 text-xs leading-5 text-[#4b5563]">Scroll to zoom. Drag to pan across the tissue. Use full screen for more room.</p>
+              <p className="mt-3 text-xs leading-5 text-[#4b5563]">Scroll with your mouse or trackpad to zoom in or out. Drag the image to see another area.</p>
             </section>
           </div>
         </div>
@@ -713,7 +713,7 @@ export default function App({ electrobunSilentRecover = false }: AppProps) {
               })}
             </ul>
             {!loading && slides.length === 0 && (
-              <p className="text-xs text-muted-foreground">No WSI in Slides. Add files under the Slides folder and rescan.</p>
+              <p className="text-xs text-muted-foreground">No slides found. Click Slides above to check again.</p>
             )}
           </div>
         </aside>
@@ -756,7 +756,7 @@ export default function App({ electrobunSilentRecover = false }: AppProps) {
                 draggable={false}
                 aria-hidden="true"
               />
-              <div className="text-[#666]">Select a slide in the sidebar</div>
+              <div className="text-[#666]">Choose a slide from the list on the left.</div>
             </div>
           )}
         </main>

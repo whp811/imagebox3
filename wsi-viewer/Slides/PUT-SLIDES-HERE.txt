@@ -1,1 +1,6 @@
-Place SVS, NDPI, TIF, TIFF or GTIFF files here. ZIP archives containing these formats are also supported.
+WSI Hive looks for slides in this folder and its subfolders.
+
+You can put .svs, .ndpi, .tif, .tiff and .gtiff files here, or leave them
+in an unencrypted ZIP. Keep any labels and related files with the slides.
+
+If the viewer is already open, click Slides to refresh the list.
