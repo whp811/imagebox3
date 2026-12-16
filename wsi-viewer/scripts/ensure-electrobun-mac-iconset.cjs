@@ -1,7 +1,4 @@
-/**
- * Electrobun macOS builds read PNGs from an .iconset folder (see electrobun.config.ts).
- * Electron uses build/icon.icns — keep one source: generate the iconset from that .icns on macOS.
- */
+// Electrobun needs the PNG icon set from the Electron .icns file.
 const fs = require('fs')
 const path = require('path')
 const { execSync } = require('child_process')
@@ -19,5 +16,4 @@ if (process.platform === 'darwin') {
   execSync(`iconutil -c iconset "${icns}" -o "${iconset}"`, { stdio: 'inherit', cwd: root })
 }
 
-// Windows/Linux hosts do not run iconutil; Electrobun only needs this folder when producing a macOS .app.
 process.exit(0)

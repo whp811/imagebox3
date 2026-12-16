@@ -8,7 +8,6 @@ function mapPlatform(p: string): string {
   return p
 }
 
-/** Maps Electron preload surface — loaded before React when VITE_TAURI=1 */
 export async function installTauriWsiApi(): Promise<void> {
   const plat = mapPlatform(await platform())
   window.wsiApi = {

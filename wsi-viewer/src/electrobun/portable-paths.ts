@@ -62,7 +62,7 @@ export function ensureSlidesDir(): string {
     try {
       mkdirSync(slidesRoot, { recursive: true })
     } catch {
-      // USB media can be read-only; scanning will simply return no slides.
+      // The drive may be read-only.
     }
   }
   return slidesRoot

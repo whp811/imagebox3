@@ -3,10 +3,6 @@ import react from '@vitejs/plugin-react'
 import { openslideWorker } from './scripts/openslide-worker'
 import { resolve } from 'node:path'
 
-/**
- * Tauri-only frontend build (no Electron main/preload). Outputs to dist-tauri/.
- * Electron pipeline uses electron-vite config — unchanged.
- */
 export default defineConfig({
   root: resolve(__dirname, 'src/renderer'),
   publicDir: false,

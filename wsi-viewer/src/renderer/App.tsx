@@ -34,7 +34,7 @@ import {
 } from './lib/session-persistence'
 
 type AppProps = {
-  /** Electrobun: full-window veil until slide viewport ready — hides empty chrome after WebContent reload. */
+  /** Hide the empty viewer while Electrobun restores the slide. */
   electrobunSilentRecover?: boolean
 }
 
@@ -60,7 +60,7 @@ const noticeSections = [
 ]
 
 function capRuntimeThumbnailStrings(map: Record<string, string | null>, slides: ScannedSlide[]) {
-  /** Never evict list thumbnails that still exist on the scan payload (Evidence / zip label / embedded strip at scan time). */
+  // Scan results already hold these thumbnails, so evicting them would free no memory.
   const scanBackedIds = new Set(
     slides
       .filter((s) => typeof s.thumbnailDataUrl === 'string' && s.thumbnailDataUrl.length > 0)
@@ -303,13 +303,9 @@ export default function App({ electrobunSilentRecover = false }: AppProps) {
   const [err, setErr] = useState<string | null>(null)
   const [thumbs, setThumbs] = useState<Record<string, string | null>>({})
   const barcodes = useSlideBarcodes(slides, thumbs)
-  // Skip the legal notice if it was already accepted recently (e.g. after a
-  // WebContent-process crash auto-reload). Avoids the user perceiving the
-  // recovery as a full app restart.
   const [showLegalNotice, setShowLegalNotice] = useState<boolean>(() => !legalAcceptanceFresh())
   const [showUsageGuide, setShowUsageGuide] = useState(false)
   const [showChangeFolderUnlocked, setShowChangeFolderUnlocked] = useState(false)
-  /** Covers header/sidebar/main so user never sees empty-state flash during Electrobun crash recovery. */
   const [recoveryVeil, setRecoveryVeil] = useState(() => electrobunSilentRecover)
   const embeddedThumbDone = useRef<Set<string>>(new Set())
   const openRequestId = useRef(0)
@@ -344,7 +340,7 @@ export default function App({ electrobunSilentRecover = false }: AppProps) {
     setRecoveryVeil(false)
   }, [])
 
-  /** Never leave user behind an infinite veil if OSD fails silently. */
+  // Dismiss the overlay even if OpenSeadragon never reports readiness.
   useEffect(() => {
     if (!recoveryVeil) return
     const id = window.setTimeout(() => {
@@ -364,7 +360,7 @@ export default function App({ electrobunSilentRecover = false }: AppProps) {
     try {
       const s = await window.wsiApi.rescan()
       if (request !== scanRequest.current) return
-      // Paths can be reused for different slides. Never reuse a previous scan's barcode image.
+      // A replacement slide can have the same path and a different barcode.
       setThumbs({})
       setSlides(s)
       embeddedThumbDone.current = new Set()
@@ -459,7 +455,7 @@ export default function App({ electrobunSilentRecover = false }: AppProps) {
     endRecoveryVeil()
   }, [endRecoveryVeil])
 
-  /** Keep `thumbs` in sync with scan payload (Evidence / zip / embedded-at-scan). Preserves runtime embedded strings when a slide has no scan thumbnail. */
+  // Preserve thumbnails loaded on demand if the scan omitted them.
   useEffect(() => {
     setThumbs((prev) => {
       const next: Record<string, string | null> = {}
@@ -483,9 +479,7 @@ export default function App({ electrobunSilentRecover = false }: AppProps) {
     rememberSidebar(sidebar)
   }, [sidebar])
 
-  /** After a crash auto-recovery, re-open the previously active slide so the
-   *  user perceives a brief freeze rather than a full app reset. Runs once
-   *  per mount, after the first scan completes. */
+  // Restore the last slide once the first scan finishes and the notice is dismissed.
   useEffect(() => {
     if (restoreAttemptedRef.current) return
     if (loading) return

@@ -7,7 +7,7 @@ type Props = {
   wsiUrl: string | null
   className?: string
   onError?: (e: string) => void
-  /** Fires once the viewport has opened and the first tile draw completed (or OSD fell back to open-only). */
+  /** Fires once after the first open or tile-drawn event. */
   onViewportReady?: () => void
 }
 
@@ -15,9 +15,7 @@ const isElectrobun = import.meta.env.VITE_ELECTROBUN === '1'
 const animationTime = isElectrobun ? 0.08 : 0.15
 const blendTime = isElectrobun ? 0 : 0.05
 const imageLoaderLimit = isElectrobun ? 2 : 5
-// Smaller cache in WKWebView. Each entry is a 256² ARGB canvas (~256KB) +
-// IOSurface backing; aggregate cache across many slides was a contributor to
-// WebContent OOM crashes during long sessions.
+// Each cached tile holds a 256 KiB canvas plus a backing surface in WKWebView.
 const maxImageCacheCount = isElectrobun ? 28 : 300
 const maxTilesPerFrame = isElectrobun ? 2 : 4
 const maxZoomPixelRatio = isElectrobun ? 1.75 : 4
@@ -26,9 +24,6 @@ const smoothTileEdgesMinZoom = isElectrobun ? Infinity : 1.1
 const springStiffness = isElectrobun ? 9 : 6.5
 const tileTimeout = 1000 * 1000
 
-/**
- * OpenSeadragon + OpenSlide WASM. Destroys previous viewer on URL change.
- */
 export function WsiOsdView({ wsiUrl, className, onError, onViewportReady }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<ReturnType<typeof OpenSeadragon> | null>(null)
@@ -45,10 +40,7 @@ export function WsiOsdView({ wsiUrl, className, onError, onViewportReady }: Prop
       const viewer = viewerRef.current as ReturnType<typeof OpenSeadragon> & {
         drawer?: { canvas?: HTMLCanvasElement }
       }
-      // Capture the drawer canvas BEFORE destroy so we can null its backing
-      // store afterwards. OSD's own drawer.destroy() shrinks it to 1×1; we
-      // shrink to 0 for paranoia in WKWebView where IOSurface release lag
-      // contributed to long-session OOM crashes.
+      // The drawer drops its canvas reference during destroy().
       const drawerCanvas = viewer.drawer?.canvas
       viewerRef.current = null
       try {
@@ -57,24 +49,18 @@ export function WsiOsdView({ wsiUrl, className, onError, onViewportReady }: Prop
           drawerCanvas.width = 0
           drawerCanvas.height = 0
         }
-      } catch {
-        /* */
-      }
+      } catch {}
     }
     if (tileSourceRef.current && typeof tileSourceRef.current.destroy === 'function') {
       try {
         cleanup.push(Promise.resolve(tileSourceRef.current.destroy()))
-      } catch {
-        /* */
-      }
+      } catch {}
     }
     tileSourceRef.current = null
     if (slideRef.current && typeof (slideRef.current as { destroy?: () => void }).destroy === 'function') {
       try {
         cleanup.push(Promise.resolve((slideRef.current as { destroy: () => void }).destroy()))
-      } catch {
-        /* */
-      }
+      } catch {}
     }
     slideRef.current = null
     teardownRef.current = teardownRef.current

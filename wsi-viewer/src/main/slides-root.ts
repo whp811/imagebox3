@@ -2,18 +2,14 @@ import { app } from 'electron'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join, normalize, sep } from 'node:path'
 
-/** In-memory session override; cleared when the window closes or the app quits (never persisted). */
+// The folder selection expires when the window closes.
 let slidesRootSessionOverride: string | null = null
 
 export function setSlidesRootSessionOverride(absolutePath: string | null): void {
   slidesRootSessionOverride = absolutePath
 }
 
-/**
- * If the payload lives under a folder named {@code .wsi-usb}/(win|mac|linux|…), treat the
- * drive root (parent of that folder) as the app root so a sibling {@code Slides/} on the
- * drive root is found.
- */
+// In universal bundles, Slides/ sits beside .wsi-usb/ at the drive root.
 function getBundleRootIfUnderPayloadLayout(exePath: string, fallback: string): string {
   const norm = normalize(exePath)
   const m = norm.match(/^(.+)[/\\]\.wsi-usb[/\\]/i)
@@ -27,11 +23,6 @@ function getBundleRootIfUnderPayloadLayout(exePath: string, fallback: string): s
   return fallback
 }
 
-/**
- * App root: directory next to the main executable, used for a sibling @Slides/ folder.
- * - Windows/Linux portable: same folder as the .exe
- * - macOS .app: go up from Contents/MacOS/... to the folder that contains the .app bundle
- */
 export function getApplicationRootDir(): string {
   if (process.env.WSI_DEBUG_PORTABLE) {
     return process.env.WSI_DEBUG_PORTABLE
@@ -48,7 +39,7 @@ export function getApplicationRootDir(): string {
   const exe = app.getPath('exe')
   let base: string
   if (process.platform === 'darwin') {
-    // .../X.app/Contents/MacOS/executable -> the folder that contains X.app
+    // Climb out of the .app bundle from Contents/MacOS/.
     base = dirname(dirname(dirname(dirname(exe))))
   } else {
     base = dirname(exe)
@@ -56,10 +47,6 @@ export function getApplicationRootDir(): string {
   return getBundleRootIfUnderPayloadLayout(exe, base)
 }
 
-/**
- * The folder that holds WSI data (sibling to portable bundle / exe folder),
- * or a session-only override chosen from the UI (not persisted).
- */
 export function getSlidesRootPath(): string {
   if (slidesRootSessionOverride) {
     return slidesRootSessionOverride
@@ -73,7 +60,7 @@ export function ensureSlidesDir(): string {
     try {
       mkdirSync(p, { recursive: true })
     } catch {
-      // read-only
+      // The drive may be read-only.
     }
   }
   return p

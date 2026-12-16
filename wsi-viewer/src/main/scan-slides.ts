@@ -18,7 +18,7 @@ const LABEL_IMAGE_EXTS = new Set([
 ])
 const MAX_TEXT_META_BYTES = 512 * 1024
 const MAX_LABEL_IMAGE_BYTES = 3 * 1024 * 1024
-/** Sidebar list thumbnails (Evidence / zip label art). 512KB rejected most real JPEG evidence; 2MiB keeps payload bounded while fitting typical phone-camera label shots. */
+// Bound the scan response while allowing for large JPEG labels.
 const DEFAULT_MAX_LIST_THUMBNAIL_BYTES = 2 * 1024 * 1024
 const DEFAULT_MAX_SCAN_THUMBNAIL_CHARS = 16 * 1024 * 1024
 
@@ -139,7 +139,7 @@ function mergeMeta(primary: SlideLabelMeta, fallback: SlideLabelMeta): SlideLabe
   }
 }
 
-// Aperio's Slide field is a scanner position. Only explicit identifiers belong in the sidebar.
+// Aperio stores the scanner position in the Slide field.
 function slideFields(meta: SlideLabelMeta, fileName: string, description?: string) {
   const fields = new Map<string, string>()
   if (description?.startsWith('Aperio ')) {
@@ -423,13 +423,10 @@ async function readZipLabelImageDataUrl(
 }
 
 export type ScanForSlidesOptions = {
-  /** When set, slides without an Evidence-folder label image use embedded TIFF/NDPI label (matches selected-row thumbnail). */
+  /** Enables embedded label lookup for slides without a separate label image. */
   labelThumbnailCacheRoot?: string
 }
 
-/**
- * Recursively list all WSI files under @param root
- */
 export async function scanForSlides(root: string, options?: ScanForSlidesOptions): Promise<ScannedSlide[]> {
   const cacheRoot = options?.labelThumbnailCacheRoot
   const out: ScannedSlide[] = []
@@ -459,7 +456,7 @@ export async function scanForSlides(root: string, options?: ScanForSlidesOptions
       const source = makeZipEntrySource(zipPath, entry.fileName)
       const meta = await readZipSlideLabelMeta(zipPath, entry.fileName, zipEntryNames, wsiEntries.length === 1)
       const labelImage = await readZipLabelImageDataUrl(zipPath, entry.fileName, zipEntryNames, wsiEntries.length === 1)
-      // A label preview must never trigger extraction of a compressed slide.
+      // Reading an embedded label from a deflated entry would extract the entire slide.
       const embedded = !labelImage && !entry.encrypted && entry.compressionMethod === ZIP_STORED && cacheRoot
         ? await readEmbeddedSlideInfo(source, cacheRoot).catch(() => undefined)
         : undefined
@@ -495,7 +492,7 @@ export async function scanForSlides(root: string, options?: ScanForSlidesOptions
     } catch {
       return
     }
-    // Sibling slides share sidecars. Read them once per folder, fresh on each rescan.
+    // Read shared sidecars once per folder per scan.
     const evidence = entries.find((entry) => entry.isDirectory() && isEvidenceDirName(entry.name))
     let evidenceMeta: SlideLabelMeta | undefined
     let evidenceThumbnail: string | undefined

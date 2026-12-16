@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# One-shot: build Electrobun artifacts for this host, then assemble the USB folder.
-# macOS only builds the macOS Electrobun target (see scripts/electrobun-cli-build.cjs).
-# To add Windows to the USB folder, copy a Windows Electrobun zip into artifacts-electrobun/
-# or set ELECTROBUN_WIN_ZIP, then rerun with ELECTROBUN_SKIP_BUILD=1.
+# To reuse existing builds, set ELECTROBUN_SKIP_BUILD=1 and point ELECTROBUN_WIN_ZIP
+# at the Windows package or place it in artifacts-electrobun/.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# USB assembly expects a Windows .exe unless SKIP_WIN=1 (see assemble-usb-electrobun-production.sh).
 if [ "$(uname -s 2>/dev/null || true)" = "Darwin" ] && [ "${SKIP_WIN+set}" != set ]; then
   export SKIP_WIN=1
 fi

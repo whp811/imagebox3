@@ -1,5 +1,4 @@
 #!/bin/bash
-# Runs a Linux AppImage (or binary) from .wsi-usb/linux/
 set -e
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LDIR="$DIR/.wsi-usb/linux"

@@ -31,7 +31,7 @@ async function acquireCachedFile(path: string, stat: Stats) {
     if (entry) void retire(entry)
     entry = { handle: open(path, 'r'), size: stat.size, mtimeMs: stat.mtimeMs, inUse: 0, retired: false }
   }
-  // Publish the pending open before awaiting it so concurrent tile reads share one handle.
+  // Concurrent tile reads share the pending open.
   openFiles.set(path, entry)
   entry.inUse++
   if (openFiles.size > MAX_OPEN_FILES) {
@@ -70,7 +70,7 @@ export async function readFileRange(path: string, stat: Stats, start: number, en
   }
 }
 
-// Give the renderer opaque, short-lived references to slides opened in this session.
+// Keep file paths out of slide URLs.
 export function createSlideUrls() {
   const sources = new Map<string, string>()
   return {

@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Create the clean USB handout (root only):
-#   Start Here.html
-#   Slides/
-#   WSI Hive.app        (visible on macOS, hidden on Windows)
-#   WSI Hive.exe        (visible on Windows, hidden from Finder on macOS only)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -65,8 +60,7 @@ cp -R "$mac_app" "$OUT/WSI Hive.app"
 cp -f "$win_exe" "$OUT/WSI Hive.exe"
 chmod +x "$OUT/WSI Hive.app/Contents/MacOS/"* 2>/dev/null || true
 
-# Finder-only “invisible” flag — avoids chflags on .exe: on ExFAT/FAT32, chflags hidden
-# maps to the DOS Hidden bit and Explorer hides the file on Windows too.
+# On FAT and exFAT, chflags hidden would also hide the executable in Windows Explorer.
 hide_exe_from_finder_macos_only() {
   if [ "$(uname -s 2>/dev/null || true)" = "Darwin" ] && command -v SetFile >/dev/null 2>&1; then
     SetFile -a V "$@" 2>/dev/null || true
@@ -83,10 +77,8 @@ hide_for_windows() {
   done
 }
 
-# Normal Finder view: hide Windows .exe for Mac users (SetFile only — see above).
 hide_exe_from_finder_macos_only "$OUT/WSI Hive.exe"
 
-# Normal Windows Explorer view: Start Here + Slides + Windows app (hide Mac .app).
 hide_for_windows "$OUT/WSI Hive.app"
 
 echo "USB production bundle ready:"

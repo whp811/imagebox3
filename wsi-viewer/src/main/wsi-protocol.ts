@@ -49,10 +49,7 @@ export function registerWsiSchemesEarly() {
   protocol.registerSchemesAsPrivileged(PRIVILEGED)
 }
 
-/**
- * Serves file bytes; OpenSlide WASM uses fetch+Range on wsi:// URL.
- * Call in app.whenReady().
- */
+// The protocol handler must use the viewer window's session partition.
 export function registerWsiFileHandler() {
   session.fromPartition('wsi-viewer', { cache: false }).protocol.handle(SCHEME, async (request) => {
     if (request.method === 'HEAD') {

@@ -1,4 +1,4 @@
-//! Embedded TIFF/NDPI label strip → data URL (parity with Electron `embedded-label-thumbnail.ts`).
+//! Extract embedded label images from TIFF and NDPI slides.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -678,7 +678,7 @@ fn read_from_source(kind: &SourceKind) -> Option<String> {
     image_data_url_for_ifd(kind, tiff_base, label)
 }
 
-/// Same contract as Electron `readEmbeddedLabelThumbnailDataUrl`.
+/// Returns a data URL if the slide contains a readable label.
 pub fn read_embedded_label_thumbnail_data_url(source: &str, cache_root: &Path) -> Option<String> {
     if let Some((zip_path, entry_name)) = parse_zip_entry_source(source) {
         let zip_pb = PathBuf::from(&zip_path);

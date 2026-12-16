@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use crate::zip_ops::{get_zip_entry_info, parse_zip_entry_source, read_stored_zip_entry_range};
 
-/// Plain-path GET-without-Range reads whole file up to this cap (materialized slides; some webviews omit Range on custom schemes).
+// Some WebViews omit Range on custom URLs, so cap full-file reads.
 const MAX_PLAIN_READ_ALL_BYTES: u64 = 12 * 1024 * 1024 * 1024;
 
 fn path_from_uri(uri: &http::Uri) -> Result<String, ()> {

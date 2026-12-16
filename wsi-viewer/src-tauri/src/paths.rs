@@ -21,7 +21,7 @@ fn bundle_root_if_under_wsi_usb(exe: &Path, fallback: PathBuf) -> PathBuf {
   fallback
 }
 
-/// Matches Electron `getApplicationRootDir` / flash-drive layout.
+/// Base directory for the Slides folder and portable cache.
 pub fn application_root_dir() -> PathBuf {
   if let Ok(p) = std::env::var("WSI_DEBUG_PORTABLE") {
     return PathBuf::from(p);

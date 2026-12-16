@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Copy Slides for USB output, storing WSI entries inside ZIP bundles.
-
-OpenSlide needs random byte ranges. A deflated WSI inside a ZIP must be unpacked
-before viewing, which makes first open look broken for multi-GB slides on USB.
-This keeps ZIP sidecars as-is but rewrites WSI entries with ZIP_STORED.
-"""
+"""Copy slides to USB and store slide entries uncompressed for random access."""
 
 from __future__ import annotations
 

@@ -88,8 +88,7 @@ class OpenSlideWsi {
   destroy() {
     if (this.destroyed) return
     this.destroyed = true
-    // Each slide owns its workers. Termination also releases an in-progress
-    // synchronous range request, the mounted WASM filesystem and its heap.
+    // Terminating the workers interrupts synchronous reads and releases the WASM heap.
     this.os?.workers?.forEach(({ worker }) => worker.terminate())
     this.os = null
     this.slide = null
@@ -403,8 +402,7 @@ Object.defineProperty(OpenSlideTileSource.prototype, 'ready', {
 export async function buildOpenSlideOpenSeadragonTileSource(wsiUrl: string, signal: AbortSignal) {
   signal.throwIfAborted()
   const slide = new OpenSlideWsi(wsiUrl, TILE_WORKERS)
-  // Terminating a worker does not resolve the library's pending RPC promise.
-  // Also reject the caller so a superseded open can finish immediately.
+  // Terminating the worker leaves pending RPCs unresolved.
   let onAbort
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => reject(signal.reason)

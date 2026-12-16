@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Embed start-here-assets into Start Here.html as data URIs.
-
-Edit `Start Here.template.html` (paths under .wsi-hive/start-here-assets/), then run from wsi-viewer/:
-
-  python3 scripts/inline-start-here-assets.py
-
-Writes `Start Here.html` (self-contained, no external images).
-"""
+"""Build a standalone HTML guide by embedding images from start-here-assets/."""
 from __future__ import annotations
 
 import argparse

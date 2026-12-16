@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
-# Create the Electrobun USB handout:
-#   Start Here.html
-#   Slides/
-#   WSI Hive.app
-#   WSI Hive.exe
-#   .installer/ (hidden Windows Electrobun sidecar when needed)
+# Keep the Windows .installer folder beside the Electrobun executable.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
-# Building Electrobun for Windows must be done on Windows; on macOS default to Mac-only USB unless overridden.
+# macOS cannot build the Windows installer.
 if [ "$(uname -s 2>/dev/null || true)" = "Darwin" ] && [ "${SKIP_WIN+set}" != set ]; then
   export SKIP_WIN=1
 fi

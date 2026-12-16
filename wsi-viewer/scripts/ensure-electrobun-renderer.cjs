@@ -1,7 +1,4 @@
-/**
- * Electrobun loads views://renderer/index.html from the copied dist bundle.
- * Running `electrobun dev` without a prior Vite build leaves that tree empty → blank window.
- */
+// Electrobun dev loads the built renderer from disk.
 const fs = require('fs')
 const path = require('path')
 const { execSync } = require('child_process')
@@ -19,7 +16,7 @@ try {
 function electobunCspNeedsRebuild() {
   try {
     const html = fs.readFileSync(indexHtml, 'utf8')
-    // Electrobun RPC uses ws://localhost; WKWebView connect-src must allow ws: explicitly.
+    // Older builds blocked the local RPC socket.
     return !html.includes('ws://localhost:*')
   } catch {
     return true
@@ -29,7 +26,7 @@ function electobunCspNeedsRebuild() {
 function electobunHtmlCrossoriginStale() {
   try {
     const html = fs.readFileSync(indexHtml, 'utf8')
-    // views:// + crossorigin module tags often yields a blank WKWebView (no CORS on custom scheme).
+    // WKWebView blocks crossorigin modules on views://.
     return /\scrossorigin/i.test(html)
   } catch {
     return true

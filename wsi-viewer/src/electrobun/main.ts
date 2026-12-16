@@ -91,7 +91,6 @@ function electorobunViewsRoot(): string {
 
 const viewsRoot = electorobunViewsRoot()
 
-/** Match Electron `src/main/index.ts`: client chrome under transparent title bar, not a second system bar. */
 const titleBarStyle =
   process.platform === 'darwin' || process.platform === 'win32'
     ? ('hiddenInset' as const)

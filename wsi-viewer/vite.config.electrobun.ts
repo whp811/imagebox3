@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react'
 import { openslideWorker } from './scripts/openslide-worker'
 import { resolve } from 'node:path'
 
-/** WKWebView treats ws: separately from http:; Electrobun RPC uses ws://localhost:<port>. */
+// WKWebView requires an explicit WebSocket origin for Electrobun RPC.
 const electrobunCsp =
   "default-src 'self' wsi:; " +
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; " +
@@ -22,7 +22,7 @@ function electrobunHtmlPostProcess(): Plugin {
         /(<meta\s+http-equiv="Content-Security-Policy"\s+content=")[^"]*("\s*\/>)/i,
         `$1${electrobunCsp}$2`,
       )
-      // WKWebView + views://: module scripts with crossorigin fail (no CORS on custom scheme).
+      // WKWebView blocks crossorigin modules on the views:// scheme.
       out = out.replace(/\s+crossorigin(?:="[^"]*")?/gi, '')
       return out
     },

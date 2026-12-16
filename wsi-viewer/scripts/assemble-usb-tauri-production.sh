@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# One folder to copy to a USB drive root (Tauri builds only — not Electron).
-# Contains: Start Here.html, Slides/, macOS WSI Hive.app (run-in-place, no install), Windows WSI Hive.exe when built.
-# macOS: only the .app bundle is produced (no DMG) — see tauri.conf.json bundle.targets.
-# First launch from USB on macOS: if Gatekeeper blocks an unsigned build, right-click the app → Open once.
-# Default folder name includes "Tauri". Override with USB_OUT_TAURI=/path/to/folder
+# The Windows Tauri build is an installer. The macOS app runs from the drive.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

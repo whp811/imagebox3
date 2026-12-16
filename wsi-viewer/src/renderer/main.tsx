@@ -13,7 +13,6 @@ async function bootstrap() {
   }
 }
 
-/** Neutral splash — reads like brief UI stall, not “crash” or “reconnect”. */
 function BriefActivityVeil() {
   return (
     <div

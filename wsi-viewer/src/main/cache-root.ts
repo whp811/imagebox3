@@ -30,7 +30,7 @@ export function getCacheRootDir(applicationRoot: string): string {
   for (const root of roots) {
     try {
       mkdirSync(root, { recursive: true })
-      // Only the freshly created subdirectory belongs to this instance.
+      // Other instances may share the parent directory.
       sessionCacheRoot = mkdtempSync(join(root, 'session-'))
     } catch {
       continue

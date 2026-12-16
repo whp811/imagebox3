@@ -228,7 +228,7 @@ fn extract_deflated_to_cache(
     Ok(target.to_string_lossy().to_string())
 }
 
-/// Mirrors Electron `materializeZipEntrySourceForViewing`.
+/// Extract deflated slides to the session cache. Stored entries support direct reads.
 pub fn materialize_zip_entry_source_for_viewing(
     source: &str,
     cache_root: &Path,
@@ -257,7 +257,7 @@ pub fn materialize_zip_entry_source_for_viewing(
     extract_deflated_to_cache(&zip_path, &entry_name, cache_root, &info)
 }
 
-/// STORED zip entries only — matches Electron guard for range reads.
+/// Read an inclusive byte range relative to the start of a stored entry.
 pub fn read_stored_zip_entry_range(
     zip_path: &Path,
     entry_name: &str,

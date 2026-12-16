@@ -25,7 +25,7 @@ export function useSlideBarcodes(slides: ScannedSlide[], thumbs: Record<string, 
       if (next.size !== results.size) setResults(next)
       return
     }
-    // Decode one small label at a time off the UI thread, never the whole slide.
+    // Sending one label at a time limits peak memory use.
     const worker = new Worker(new URL('./label-barcode.worker.ts', import.meta.url), { type: 'module' })
     let index = 0
     worker.onmessage = ({ data }: MessageEvent<string | undefined>) => {

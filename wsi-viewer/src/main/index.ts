@@ -18,10 +18,9 @@ import { readEmbeddedLabelThumbnailDataUrl } from './embedded-label-thumbnail'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 
-// Set both paths before Chromium initializes its default session.
+// Configure paths before Chromium initializes its default session.
 const data = getCacheRootDir(getApplicationRootDir())
-// Chromium keeps its own files locked until process exit. Separate them from
-// temporary slide data so the latter can be deleted on normal shutdown.
+// Chromium locks profile files until exit. Keep them outside the session cleanup path.
 const profile = join(dirname(data), 'electron-profile')
 mkdirSync(profile, { recursive: true })
 app.setPath('userData', profile)
@@ -57,7 +56,6 @@ function createWindow() {
     },
   })
   if (process.platform === 'win32') {
-    // Scope the caption actions to the window that owns this renderer.
     const contents = mainWindow.webContents
     const syncMaximized = () => {
       if (!contents.isDestroyed()) contents.send('window:maximized', mainWindow.isMaximized())

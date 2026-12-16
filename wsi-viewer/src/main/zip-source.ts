@@ -265,7 +265,7 @@ export async function getStoredZipEntryFileRange(
   if (info.compressionMethod !== ZIP_STORED) {
     throw new Error('ZIP slide entries must be stored without compression for direct file reads')
   }
-  // The metadata cache is invalidated when the archive's size or modification time changes.
+  // The offset stays valid until the archive size or modification time changes.
   if (info.dataOffset === undefined) {
     const offset = info.localHeaderOffset
     const header = await readFileRange(zipPath, await stat(zipPath), offset, offset + 29)

@@ -1,8 +1,4 @@
-/**
- * Run `electrobun build` with the right platform targets.
- * macOS cannot produce Windows Electrobun artifacts — default to the host macOS target only.
- * Override with ELECTROBUN_TARGETS (comma-separated), e.g. macos-arm64,macos-x64
- */
+// ELECTROBUN_TARGETS accepts a comma-separated list, e.g. macos-arm64,macos-x64.
 const path = require('path')
 const { spawnSync } = require('child_process')
 

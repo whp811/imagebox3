@@ -1,14 +1,4 @@
-/**
- * Crash-recovery / session persistence.
- *
- * In Electrobun (WKWebView) a renderer OOM crash causes the WebContent process
- * to die and the page to auto-reload. To the user that looks like a full app
- * restart: legal notice reappears, active slide disappears. We persist enough
- * state in localStorage to (a) auto-skip the legal notice when we recently
- * accepted, and (b) re-open the previously active slide. A periodic heartbeat
- * lets the bootstrap gate detect a recent crash and show a brief neutral
- * loading veil instead of the cold-start UI.
- */
+// WKWebView can reload the renderer after a crash. Local storage survives the reload.
 
 const STORAGE_PREFIX = 'wsi-hive:'
 const HEARTBEAT_KEY = `${STORAGE_PREFIX}heartbeat`
@@ -17,15 +7,11 @@ const ACTIVE_SLIDE_KEY = `${STORAGE_PREFIX}active-slide-id`
 const SIDEBAR_KEY = `${STORAGE_PREFIX}sidebar-open`
 
 const HEARTBEAT_INTERVAL_MS = 4_000
-// If the last heartbeat is fresher than this, we treat the page load as a
-// crash recovery rather than a cold start. Sized past WK reload jitter +
-// slow-disk stalls after heavy viewer sessions (OOM recover).
+// Allow time for the WebView to restart on slow drives.
 const RECOVERY_WINDOW_MS = 120_000
-// Legal-notice acceptance is sticky for this long. Long enough to span the
-// portable thumb-drive viewing session, short enough to be re-prompted in a
-// truly new session a few days later.
 const LEGAL_ACK_TTL_MS = 24 * 60 * 60 * 1000
 
+// Recovery is optional when storage is unavailable or full.
 function safeGet(key: string): string | null {
   try {
     return window.localStorage.getItem(key)
@@ -37,28 +23,20 @@ function safeGet(key: string): string | null {
 function safeSet(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value)
-  } catch {
-    /* private mode / quota */
-  }
+  } catch {}
 }
 
 function safeDel(key: string): void {
   try {
     window.localStorage.removeItem(key)
-  } catch {
-    /* */
-  }
+  } catch {}
 }
 
 export function startHeartbeat(): () => void {
   const tick = () => safeSet(HEARTBEAT_KEY, String(Date.now()))
   tick()
   const id = window.setInterval(tick, HEARTBEAT_INTERVAL_MS)
-  // Clear the heartbeat AND the active-slide on graceful page teardown so a
-  // clean app quit followed by a relaunch starts cold, without "Reconnecting…"
-  // splash and without surprise re-opening of the last slide. WebContent
-  // process *crashes* skip pagehide/beforeunload, so on a real crash both
-  // markers survive and trigger silent recovery.
+  // A crash skips these events, leaving the heartbeat and slide ID available for recovery.
   const onTeardown = () => {
     safeDel(HEARTBEAT_KEY)
     safeDel(ACTIVE_SLIDE_KEY)
@@ -72,8 +50,6 @@ export function startHeartbeat(): () => void {
   }
 }
 
-/** True iff a heartbeat was written very recently — i.e. the previous page
- *  instance died unexpectedly and the WebView reloaded us. */
 export function detectCrashRecovery(): boolean {
   const raw = safeGet(HEARTBEAT_KEY)
   if (!raw) return false

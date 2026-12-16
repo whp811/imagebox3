@@ -1,9 +1,7 @@
 import type { Plugin } from 'vite'
 
-// OpenSlide WASM 2.3.0 ships Emscripten's synchronous lazy file reader.
-// It already fetches 1 MiB chunks, but calls get() once for every byte copied.
-// Use the same cached chunks and copy contiguous spans into the WASM heap.
-// Keep the original code on dependency updates that change this implementation.
+// OpenSlide WASM 2.3.0 copies cached chunks one byte at a time.
+// Patch only the known loop so newer builds can fall back to the upstream reader.
 export function openslideWorker(): Plugin {
   return {
     name: 'openslide-chunk-copy',

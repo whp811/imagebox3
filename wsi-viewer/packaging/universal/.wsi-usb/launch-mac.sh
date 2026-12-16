@@ -1,6 +1,5 @@
 #!/bin/bash
-# Picks a .app under .wsi-usb/mac* and opens it. The Slides/ folder is on the drive root
-# (sibling to .wsi-usb) — the Electron app resolves that via the embedded path in slides-root.ts
+# Slides/ stays at the drive root alongside .wsi-usb/.
 set -e
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 B="$DIR/.wsi-usb"

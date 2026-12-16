@@ -32,7 +32,7 @@ fn ext_of(name: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// Subset of Electron `scanForSlides` — USB layouts + embedded label thumbnails.
+/// Scan loose slides and ZIP entries for the sidebar.
 pub fn scan_for_slides(
     slides_root: &Path,
     cache_root: &Path,
