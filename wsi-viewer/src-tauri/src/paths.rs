@@ -67,18 +67,6 @@ fn home_dir() -> Option<PathBuf> {
     .map(PathBuf::from)
 }
 
-fn can_use_cache_root(path: &Path) -> bool {
-  if fs::create_dir_all(path).is_err() {
-    return false;
-  }
-  let probe = path.join(".write-test");
-  if fs::write(&probe, b"ok").is_err() {
-    return false;
-  }
-  let _ = fs::remove_file(probe);
-  true
-}
-
 fn host_cache_root() -> Option<PathBuf> {
   if cfg!(target_os = "macos") {
     return home_dir().map(|home| home.join("Library").join("Caches").join("WSI Hive"));
@@ -95,37 +83,53 @@ fn host_cache_root() -> Option<PathBuf> {
   Some(base.join("wsi-hive"))
 }
 
-pub fn cache_root_dir() -> PathBuf {
-  if let Ok(path) = env::var("WSI_HIVE_CACHE_ROOT") {
-    let p = PathBuf::from(path);
-    if can_use_cache_root(&p) {
-      return p;
-    }
-  }
+static SESSION: std::sync::OnceLock<Result<PathBuf, String>> = std::sync::OnceLock::new();
 
-  let portable = application_root_dir().join(".wsi-hive-data");
-  if env::var("WSI_HIVE_FORCE_PORTABLE_CACHE").ok().as_deref() != Some("1") {
-    if let Some(host) = host_cache_root() {
-      if can_use_cache_root(&host) {
-        return host;
-      }
+fn create_session() -> Result<PathBuf, String> {
+    let portable = application_root_dir().join(".wsi-hive-data");
+    let mode = env::var("WSI_HIVE_FORCE_PORTABLE_CACHE").unwrap_or_default();
+    let mut roots = Vec::new();
+    if let Some(path) = env::var_os("WSI_HIVE_CACHE_ROOT").filter(|p| !p.is_empty()) {
+        roots.push(PathBuf::from(path));
     }
-  }
+    if mode == "0" {
+        roots.extend(host_cache_root());
+        roots.push(portable);
+    } else {
+        roots.push(portable);
+        if mode != "1" {
+            roots.extend(host_cache_root());
+        }
+    }
 
-  portable
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let name = format!("session-{}-{stamp}", std::process::id());
+    for root in roots {
+        let session = root.join(&name);
+        if fs::create_dir_all(&root).is_err() || fs::create_dir(&session).is_err() {
+            continue;
+        }
+        if fs::create_dir(session.join("zip-cache")).is_ok() {
+            return Ok(session);
+        }
+        let _ = fs::remove_dir(session);
+    }
+    Err("WSI Hive could not create a writable session folder.".into())
 }
 
-pub fn ensure_cache_dir() -> std::io::Result<PathBuf> {
-  let p = cache_root_dir();
-  fs::create_dir_all(&p)?;
-  fs::create_dir_all(p.join("zip-cache"))?;
-  Ok(p)
+pub fn ensure_cache_dir() -> Result<&'static Path, String> {
+    SESSION
+        .get_or_init(create_session)
+        .as_deref()
+        .map_err(Clone::clone)
 }
 
 pub fn clear_cache_dir() -> std::io::Result<()> {
-  let p = cache_root_dir();
-  if p.exists() {
-    fs::remove_dir_all(p)?;
-  }
-  Ok(())
+    if let Some(Ok(session)) = SESSION.get() {
+        fs::remove_dir_all(session)?;
+    }
+    Ok(())
 }

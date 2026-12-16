@@ -11,7 +11,7 @@ SRC="${TAURI_BUNDLE_DIR:-$ROOT/src-tauri/target/release/bundle}"
 OUT="${USB_OUT_TAURI:-$ROOT/release/Tauri-WSI-Hive-USB}"
 
 if [ ! -d "$SRC" ]; then
-  echo "Missing $SRC. Run: bash scripts/build-tauri.sh (or npm run tauri:build) first."
+  echo "Missing $SRC. Run npm run tauri:build first."
   exit 1
 fi
 
@@ -66,8 +66,7 @@ if [ "$(uname -s 2>/dev/null || true)" = "Darwin" ] && [ -f "$OUT/Start Here.htm
 fi
 
 if [ -d "$ROOT/Slides" ]; then
-  cp -R "$ROOT/Slides/." "$OUT/Slides/" 2>/dev/null || true
-  find "$OUT/Slides" -name .DS_Store -delete 2>/dev/null || true
+  python3 "$ROOT/scripts/prepare-usb-slides.py" "$ROOT/Slides" "$OUT/Slides"
 else
   printf '%s\n' "Put whole-slide images in this folder." >"$OUT/Slides/PUT-SLIDES-HERE.txt"
 fi

@@ -1,10 +1,9 @@
 import { createReadStream } from 'node:fs'
-import { open, readFile, stat } from 'node:fs/promises'
-import type { FileHandle } from 'node:fs/promises'
-import type { Stats } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
+import { createSlideUrls, parseRange, readFileRange } from '../shared/slide-files'
 import { basename, posix as pathPosix } from 'node:path'
 import { Readable } from 'node:stream'
-import { protocol } from 'electron'
+import { protocol, session } from 'electron'
 import {
   ZIP_STORED,
   getStoredZipEntryFileRange,
@@ -17,106 +16,17 @@ const SCHEME = 'wsi'
 const PRIVILEGED = [
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
 ]
-const MAX_OPEN_FILES = 16
 const MAX_FULL_FILE_BYTES = 16 * 1024 * 1024
 
-type CachedFile = {
-  handle: FileHandle
-  size: number
-  mtimeMs: number
-  inUse: number
-  closeAfterUse: boolean
-}
+const sources = createSlideUrls()
 
-type RangeParseResult =
-  | { kind: 'missing' }
-  | { kind: 'invalid' }
-  | { kind: 'range', start: number, end: number }
-
-const openFiles = new Map<string, CachedFile>()
-
-const enc = {
-  encode: (p: string) => Buffer.from(p, 'utf8').toString('base64url'),
-  decode: (b: string) => Buffer.from(b, 'base64url').toString('utf8'),
-}
-
-function pathFromRequestUrl(requestUrl: string): string {
-  const u = new URL(requestUrl)
-  const id = (u.pathname || '').replace(/^\//, '') || u.hostname
-  if (!id) return ''
-  return enc.decode(id)
+function pathFromRequestUrl(requestUrl: string) {
+  return sources.lookup(new URL(requestUrl).pathname.slice(1))
 }
 
 function displayNameFromSource(source: string): string {
   const zipSource = parseZipEntrySource(source)
   return zipSource ? pathPosix.basename(zipSource.entryName) : basename(source)
-}
-
-function parseRange(rangeHeader: string | null, size: number): RangeParseResult {
-  if (!rangeHeader) return { kind: 'missing' }
-  const m = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim())
-  if (!m || (m[1] === '' && m[2] === '')) return { kind: 'invalid' }
-  let start = m[1] ? Number.parseInt(m[1], 10) : 0
-  let end = m[2] ? Number.parseInt(m[2], 10) : size - 1
-  if (m[1] === '' && m[2] !== '') {
-    const suffix = Number.parseInt(m[2], 10)
-    if (suffix <= 0) return { kind: 'invalid' }
-    start = Math.max(0, size - suffix)
-    end = size - 1
-  }
-  if (end >= size) end = size - 1
-  if (start < 0 || start >= size || start > end) return { kind: 'invalid' }
-  return { kind: 'range', start, end }
-}
-
-function closeCachedFile(entry: CachedFile) {
-  if (entry.inUse > 0) {
-    entry.closeAfterUse = true
-    return
-  }
-  void entry.handle.close().catch(() => {})
-}
-
-function evictOpenFiles() {
-  while (openFiles.size > MAX_OPEN_FILES) {
-    const oldest = openFiles.entries().next().value as [string, CachedFile] | undefined
-    if (!oldest) return
-    openFiles.delete(oldest[0])
-    closeCachedFile(oldest[1])
-  }
-}
-
-async function acquireCachedFile(abs: string, st: Stats): Promise<CachedFile> {
-  const cached = openFiles.get(abs)
-  if (cached && cached.size === st.size && cached.mtimeMs === st.mtimeMs) {
-    openFiles.delete(abs)
-    openFiles.set(abs, cached)
-    cached.inUse += 1
-    return cached
-  }
-
-  if (cached) {
-    openFiles.delete(abs)
-    closeCachedFile(cached)
-  }
-
-  const entry: CachedFile = {
-    handle: await open(abs, 'r'),
-    size: st.size,
-    mtimeMs: st.mtimeMs,
-    inUse: 1,
-    closeAfterUse: false,
-  }
-  openFiles.set(abs, entry)
-  evictOpenFiles()
-  return entry
-}
-
-function releaseCachedFile(entry: CachedFile) {
-  entry.inUse -= 1
-  if (entry.inUse <= 0 && entry.closeAfterUse) {
-    void entry.handle.close().catch(() => {})
-  }
 }
 
 function streamBody(path: string, range?: { start: number, end: number }): BodyInit {
@@ -144,7 +54,7 @@ export function registerWsiSchemesEarly() {
  * Call in app.whenReady().
  */
 export function registerWsiFileHandler() {
-  protocol.handle(SCHEME, async (request) => {
+  session.fromPartition('wsi-viewer', { cache: false }).protocol.handle(SCHEME, async (request) => {
     if (request.method === 'HEAD') {
       const abs = pathFromRequestUrl(request.url)
       if (!abs) return new Response(null, { status: 400 })
@@ -165,6 +75,7 @@ export function registerWsiFileHandler() {
           status: 200,
           headers: {
             'content-length': String(entry.uncompressedSize),
+            'access-control-expose-headers': 'Accept-Ranges, Content-Range',
             'content-type': 'application/octet-stream',
             'accept-ranges': 'bytes',
             'access-control-allow-origin': '*',
@@ -177,6 +88,7 @@ export function registerWsiFileHandler() {
         status: 200,
         headers: {
           'content-length': String(st.size),
+          'access-control-expose-headers': 'Accept-Ranges, Content-Range',
           'content-type': 'application/octet-stream',
           'accept-ranges': 'bytes',
           'access-control-allow-origin': '*',
@@ -234,12 +146,16 @@ export function registerWsiFileHandler() {
         })
       }
       const { start, end } = pr
-      const data = await readStoredZipEntryRange(zipSource.zipPath, zipSource.entryName, start, end)
-      return new Response(new Uint8Array(data), {
+      const range = await getStoredZipEntryFileRange(zipSource.zipPath, zipSource.entryName)
+      const length = end - start + 1
+      const body = length > MAX_FULL_FILE_BYTES
+        ? streamBody(zipSource.zipPath, { start: range.start + start, end: range.start + end })
+        : await readFileRange(zipSource.zipPath, await stat(zipSource.zipPath), range.start + start, range.start + end)
+      return new Response(body, {
         status: 206,
         headers: {
           'content-type': 'application/octet-stream',
-          'content-length': String(data.length),
+          'content-length': String(length),
           'content-range': `bytes ${start}-${end}/${fileSize}`,
           'accept-ranges': 'bytes',
           'access-control-allow-origin': '*',
@@ -281,21 +197,14 @@ export function registerWsiFileHandler() {
     }
     const { start, end } = pr
     const len = end - start + 1
-    const buf = Buffer.alloc(len)
-    const file = await acquireCachedFile(abs, st)
-    let bytesRead = 0
-    try {
-      const result = await file.handle.read(buf, 0, len, start)
-      bytesRead = result.bytesRead
-    } finally {
-      releaseCachedFile(file)
-    }
-    const out = buf.subarray(0, bytesRead)
-    return new Response(out, {
+    const body = len > MAX_FULL_FILE_BYTES
+      ? streamBody(abs, { start, end })
+      : await readFileRange(abs, st, start, end)
+    return new Response(body, {
       status: 206,
       headers: {
         'content-type': 'application/octet-stream',
-        'content-length': String(out.length),
+        'content-length': String(len),
         'content-range': `bytes ${start}-${end}/${fileSize}`,
         'accept-ranges': 'bytes',
         'access-control-allow-origin': '*',
@@ -306,5 +215,5 @@ export function registerWsiFileHandler() {
 
 export function toWsiUrl(absoluteFilePath: string): string {
   const name = encodeURIComponent(displayNameFromSource(absoluteFilePath))
-  return `${SCHEME}://local/${enc.encode(absoluteFilePath)}?name=${name}`
+  return `${SCHEME}://local/${sources.issue(absoluteFilePath)}?name=${name}`
 }

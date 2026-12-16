@@ -18,5 +18,5 @@ if [ -d "$LDIR" ]; then
   fi
 fi
 
-echo "No Linux AppImage under .wsi-usb/linux/ — see packaging/universal/PACK.md"
+echo "This drive does not include the Linux app. Contact the person who provided it."
 exit 1

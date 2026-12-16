@@ -1,27 +1,17 @@
-out/
-dist/
-node_modules/
-release/
-packaging/universal/Slides/
-Slides/*
-!Slides/
-!Slides/PUT-SLIDES-HERE.txt
-*.svs
-*.ndpi
-*.tif
-*.tiff
-*.mrxs
-*.scn
-*.vms
-*.vmu
-*.svslide
+# Local slides and viewer sessions
+/Slides/*
+!/Slides/PUT-SLIDES-HERE.txt
+/src-tauri/Slides/
+/.runtime/
+
+# Build and packaging output
+/out/
+/dist/
+/release/
+/Start Here.html
+/dist-tauri/
+/dist-electrobun/
+/build-electrobun/
+/artifacts-electrobun/
+/build/icon.iconset/
 electron.vite.config.*.mjs
-*.log
-.DS_Store
-dist-electron
-dist-tauri/
-dist-electrobun/
-build-electrobun/
-artifacts-electrobun/
-# Generated from build/icon.icns for Electrobun macOS bundles
-build/icon.iconset/

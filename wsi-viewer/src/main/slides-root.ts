@@ -36,8 +36,11 @@ export function getApplicationRootDir(): string {
   if (process.env.WSI_DEBUG_PORTABLE) {
     return process.env.WSI_DEBUG_PORTABLE
   }
-  if (process.env.PORTABLE_EXECUTABLE_DIR) {
-    return process.env.PORTABLE_EXECUTABLE_DIR
+  const portable = process.env.PORTABLE_EXECUTABLE_DIR
+  if (portable) return getBundleRootIfUnderPayloadLayout(portable, portable)
+  if (app.isPackaged && process.platform === 'linux' && process.env.APPIMAGE) {
+    const image = process.env.APPIMAGE
+    return getBundleRootIfUnderPayloadLayout(image, dirname(image))
   }
   if (!app.isPackaged) {
     return process.cwd()

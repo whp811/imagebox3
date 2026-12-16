@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
   ChevronLeft,
   ChevronRight,
   CircleHelp,
   FolderOpen,
   Hand,
+  LoaderCircle,
   MousePointer2,
   PanelLeft,
   RefreshCw,
@@ -15,9 +17,12 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react'
+import uhnLabsLogoUrl from '../../start-here-assets/uhn-laboratory-medicine.svg'
 import { parseSlidePackageName } from '../shared/slide-package-meta'
-import type { PickSlidesFolderResult, ScannedSlide, SlidesInfo } from '../shared/types'
+import type { ScannedSlide, SlidesInfo } from '../shared/types'
 import { WsiOsdView } from './components/WsiOsdView'
+import { WindowControls } from './components/WindowControls'
+import { useSlideBarcodes } from './lib/use-slide-barcodes'
 import { cn } from './lib/utils'
 import {
   legalAcceptanceFresh,
@@ -28,7 +33,11 @@ import {
   rememberSidebar,
 } from './lib/session-persistence'
 
-const uhnLabsLogoUrl = `${import.meta.env.BASE_URL || './'}logo-Labs.svg`
+type AppProps = {
+  /** Electrobun: full-window veil until slide viewport ready — hides empty chrome after WebContent reload. */
+  electrobunSilentRecover?: boolean
+}
+
 const runtimeThumbnailStringLimit = import.meta.env.VITE_ELECTROBUN === '1' ? 24 : 120
 
 const noticeSections = [
@@ -50,8 +59,16 @@ const noticeSections = [
   },
 ]
 
-function capRuntimeThumbnailStrings(map: Record<string, string | null>) {
-  const stringKeys = Object.keys(map).filter((key) => typeof map[key] === 'string')
+function capRuntimeThumbnailStrings(map: Record<string, string | null>, slides: ScannedSlide[]) {
+  /** Never evict list thumbnails that still exist on the scan payload (Evidence / zip label / embedded strip at scan time). */
+  const scanBackedIds = new Set(
+    slides
+      .filter((s) => typeof s.thumbnailDataUrl === 'string' && s.thumbnailDataUrl.length > 0)
+      .map((s) => s.id),
+  )
+  const stringKeys = Object.keys(map).filter(
+    (key) => typeof map[key] === 'string' && !scanBackedIds.has(key),
+  )
   if (stringKeys.length <= runtimeThumbnailStringLimit) {
     return map
   }
@@ -62,7 +79,7 @@ function capRuntimeThumbnailStrings(map: Record<string, string | null>) {
   return next
 }
 
-function slideLabelLines(slide: ScannedSlide) {
+function slideLabelLines(slide: ScannedSlide, barcode?: string) {
   const pathText = `${slide.relativeToSlides} ${slide.fileName || slide.label}`
   const packageMeta = parseSlidePackageName(pathText)
   const pathSpecimen = pathText
@@ -70,10 +87,22 @@ function slideLabelLines(slide: ScannedSlide) {
   const specimenFromPath = pathSpecimen
     ? `${pathSpecimen[1]}-${pathSpecimen[2].toUpperCase()}${pathSpecimen[3]}${pathSpecimen[4] ? `-${pathSpecimen[4]}` : ''}`
     : undefined
-  return [
-    slide.specimenId || packageMeta.specimenId || specimenFromPath || slide.label,
-    packageMeta.stain || slide.stain,
-  ].filter(Boolean) as string[]
+  const primary = slide.specimenId || packageMeta.specimenId || specimenFromPath || barcode || slide.label
+  const secondary = packageMeta.stain || slide.stain
+    || (slide.slideTitle !== primary && slide.slideTitle)
+    || (slide.imageId && slide.imageId !== primary && `Image ID ${slide.imageId}`)
+  return secondary ? [primary, secondary] : [primary]
+}
+
+// Native modal dialogs keep keyboard and assistive-technology focus out of the viewer.
+function useViewerDialog() {
+  const ref = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return ref
 }
 
 function LegalClinicalNotice({
@@ -86,12 +115,13 @@ function LegalClinicalNotice({
   onCancel: () => void
 }) {
   const [acknowledged, setAcknowledged] = useState(false)
+  const dialog = useViewerDialog()
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-white text-[#111827]"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialog}
+      className="viewer-dialog bg-white text-[#111827]"
+      onCancel={(event) => event.preventDefault()}
       aria-labelledby="legal-clinical-notice-title"
     >
       <div className="mx-auto h-screen w-full max-w-[600px]">
@@ -103,7 +133,7 @@ function LegalClinicalNotice({
               className="h-auto w-[220px] max-w-full select-none"
               draggable={false}
             />
-            <h1 id="legal-clinical-notice-title" className="mt-2 text-xs uppercase text-[#7b8caf]">
+            <h1 id="legal-clinical-notice-title" tabIndex={-1} className="mt-2 text-xs uppercase text-[#536684] outline-none">
               Legal & Clinical Notice
             </h1>
           </div>
@@ -158,22 +188,24 @@ function LegalClinicalNotice({
             </button>
           </div>
 
-          <footer className="mt-auto flex items-center justify-between border-t border-[#e7ebf2] pt-5 text-xs text-[#8393b0]">
+          <footer className="mt-auto flex items-center justify-between border-t border-[#e7ebf2] pt-5 text-xs text-[#536684]">
             <ShieldCheck className="h-4 w-4" aria-label="Privacy protected" />
             <span>Privacy Policy</span>
           </footer>
         </section>
       </div>
-    </div>
+      <WindowControls />
+    </dialog>
   )
 }
 
 function UsageGuide({ onClose }: { onClose: () => void }) {
+  const dialog = useViewerDialog()
   return (
-    <div
-      className="fixed inset-0 z-40 grid place-items-center bg-black/45 px-4 py-6 text-[#111827]"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialog}
+      className="viewer-dialog grid grid-rows-[minmax(0,1fr)] place-items-center bg-black/45 px-4 py-6 text-[#111827]"
+      onCancel={onClose}
       aria-labelledby="usage-guide-title"
     >
       <section className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-[#c5ccd9] bg-white shadow-[0_16px_40px_rgba(15,23,42,0.22)]">
@@ -238,29 +270,47 @@ function UsageGuide({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       </section>
-    </div>
+      <WindowControls />
+    </dialog>
   )
 }
 
-export default function App() {
+export default function App({ electrobunSilentRecover = false }: AppProps) {
   const platform = window.wsiApi?.platform
   const [info, setInfo] = useState<SlidesInfo | null>(null)
   const [slides, setSlides] = useState<ScannedSlide[]>([])
   const [loading, setLoading] = useState(true)
+  const [scanComplete, setScanComplete] = useState(false)
+  const scanRequest = useRef(0)
+  useEffect(() => {
+    if (!scanComplete) return
+    const timeout = window.setTimeout(() => setScanComplete(false), 1800)
+    return () => window.clearTimeout(timeout)
+  }, [scanComplete])
   const [sidebar, setSidebar] = useState<boolean>(() => readSidebar())
+  const sidebarButton = useRef<HTMLButtonElement>(null)
+  const previousSidebar = useRef(sidebar)
+  useLayoutEffect(() => {
+    if (previousSidebar.current !== sidebar) {
+      sidebarButton.current?.focus({ preventScroll: true })
+      previousSidebar.current = sidebar
+    }
+  }, [sidebar])
   const [showSlidesRoot, setShowSlidesRoot] = useState(false)
   const [active, setActive] = useState<ScannedSlide | null>(null)
   const [wsiUrl, setWsiUrl] = useState<string | null>(null)
   const [openingSlide, setOpeningSlide] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [thumbs, setThumbs] = useState<Record<string, string | null>>({})
+  const barcodes = useSlideBarcodes(slides, thumbs)
   // Skip the legal notice if it was already accepted recently (e.g. after a
   // WebContent-process crash auto-reload). Avoids the user perceiving the
   // recovery as a full app restart.
   const [showLegalNotice, setShowLegalNotice] = useState<boolean>(() => !legalAcceptanceFresh())
   const [showUsageGuide, setShowUsageGuide] = useState(false)
   const [showChangeFolderUnlocked, setShowChangeFolderUnlocked] = useState(false)
-  const fallbackThumbDone = useRef<Set<string>>(new Set())
+  /** Covers header/sidebar/main so user never sees empty-state flash during Electrobun crash recovery. */
+  const [recoveryVeil, setRecoveryVeil] = useState(() => electrobunSilentRecover)
   const embeddedThumbDone = useRef<Set<string>>(new Set())
   const openRequestId = useRef(0)
   const folderSecretTapCountRef = useRef(0)
@@ -290,22 +340,39 @@ export default function App() {
     }
   }, [])
 
-  const rescan = useCallback(async () => {
+  const endRecoveryVeil = useCallback(() => {
+    setRecoveryVeil(false)
+  }, [])
+
+  /** Never leave user behind an infinite veil if OSD fails silently. */
+  useEffect(() => {
+    if (!recoveryVeil) return
+    const id = window.setTimeout(() => {
+      setRecoveryVeil(false)
+    }, 90_000)
+    return () => window.clearTimeout(id)
+  }, [recoveryVeil])
+
+  const rescan = useCallback(async (manual = false) => {
     if (!window.wsiApi) {
       return
     }
+    const request = ++scanRequest.current
+    setScanComplete(false)
     setLoading(true)
     setErr(null)
     try {
       const s = await window.wsiApi.rescan()
-      setSlides(s)
-      fallbackThumbDone.current = new Set()
-      embeddedThumbDone.current = new Set()
+      if (request !== scanRequest.current) return
+      // Paths can be reused for different slides. Never reuse a previous scan's barcode image.
       setThumbs({})
+      setSlides(s)
+      embeddedThumbDone.current = new Set()
+      setScanComplete(manual)
     } catch (e) {
-      setErr(String(e))
+      if (request === scanRequest.current) setErr(String(e))
     } finally {
-      setLoading(false)
+      if (request === scanRequest.current) setLoading(false)
     }
   }, [])
 
@@ -315,31 +382,26 @@ export default function App() {
       return
     }
     try {
-      let r: PickSlidesFolderResult
-      if (typeof api.pickSlidesFolder === 'function') {
-        r = await api.pickSlidesFolder()
-      } else if (typeof api.invoke === 'function') {
-        r = (await api.invoke('slides:pickSlidesFolder')) as PickSlidesFolderResult
-      } else {
-        setErr(
-          `Folder picker unavailable (stale Electron preload). wsiApi: ${Object.keys(api).join(', ')}. Quit the app, then in wsi-viewer run: npm run build, or npm run dev`,
-        )
-        return
-      }
+      const r = await api.pickSlidesFolder()
       if (r.cancelled) {
         return
       }
+      // A pending open from the previous folder may finish after the switch.
+      openRequestId.current++
+      setSlides([])
+      setThumbs({})
       setInfo(r.info)
       setActive(null)
       setWsiUrl(null)
       setOpeningSlide(false)
       rememberActiveSlide(null)
       restoreAttemptedRef.current = true
+      endRecoveryVeil()
       await rescan()
     } catch (e) {
       setErr(String(e))
     }
-  }, [rescan])
+  }, [rescan, endRecoveryVeil])
 
   useEffect(() => {
     if (showLegalNotice) {
@@ -366,6 +428,7 @@ export default function App() {
       setOpeningSlide(false)
       setErr(sl.unsupportedReason)
       rememberActiveSlide(null)
+      endRecoveryVeil()
       return
     }
     setActive(sl)
@@ -386,31 +449,33 @@ export default function App() {
       setWsiUrl(null)
       setOpeningSlide(false)
       setErr(String(e))
+      endRecoveryVeil()
     }
-  }, [])
+  }, [endRecoveryVeil])
 
   const handleViewerError = useCallback((e: string) => {
     setOpeningSlide(false)
     setErr(e)
-  }, [])
+    endRecoveryVeil()
+  }, [endRecoveryVeil])
 
-  /** Thumbnail: use Evidence sidecar label until selected WSI embedded label is available. */
+  /** Keep `thumbs` in sync with scan payload (Evidence / zip / embedded-at-scan). Preserves runtime embedded strings when a slide has no scan thumbnail. */
   useEffect(() => {
-    const q = slides.filter((s) => !fallbackThumbDone.current.has(s.id))
-    if (!q.length) {
-      return
-    }
-    for (const sl of q) {
-      fallbackThumbDone.current.add(sl.id)
-    }
-    setThumbs((m) => {
-      const next = { ...m }
-      for (const sl of q) {
-        if (!sl.thumbnailDataUrl) {
-          next[sl.id] = null
+    setThumbs((prev) => {
+      const next: Record<string, string | null> = {}
+      for (const sl of slides) {
+        const scan =
+          typeof sl.thumbnailDataUrl === 'string' && sl.thumbnailDataUrl.length > 0
+            ? sl.thumbnailDataUrl
+            : null
+        if (scan) {
+          next[sl.id] = scan
+        } else {
+          const prior = prev[sl.id]
+          next[sl.id] = typeof prior === 'string' && prior.length > 0 ? prior : null
         }
       }
-      return next
+      return capRuntimeThumbnailStrings(next, slides)
     })
   }, [slides])
 
@@ -429,6 +494,7 @@ export default function App() {
     const lastId = readActiveSlide()
     if (!lastId) {
       restoreAttemptedRef.current = true
+      endRecoveryVeil()
       return
     }
     const match = slides.find((s) => s.id === lastId)
@@ -437,8 +503,9 @@ export default function App() {
       void openSlide(match)
     } else {
       rememberActiveSlide(null)
+      endRecoveryVeil()
     }
-  }, [loading, slides, active, showLegalNotice, openSlide])
+  }, [loading, slides, active, showLegalNotice, openSlide, endRecoveryVeil])
 
   useEffect(() => {
     if (!active || active.unsupportedReason || embeddedThumbDone.current.has(active.id)) {
@@ -449,112 +516,137 @@ export default function App() {
       return
     }
     embeddedThumbDone.current.add(active.id)
+    const scan = scanRequest.current
     void window.wsiApi
       .embeddedLabelThumbnail(active.absolutePath)
       .then((thumbnailDataUrl) => {
+        if (scan !== scanRequest.current) return
         setThumbs((m) => {
           const next = { ...m }
           delete next[active.id]
-          next[active.id] = thumbnailDataUrl || m[active.id] || null
-          return capRuntimeThumbnailStrings(next)
+          const scanUrl =
+            typeof active.thumbnailDataUrl === 'string' && active.thumbnailDataUrl.length > 0
+              ? active.thumbnailDataUrl
+              : undefined
+          next[active.id] = thumbnailDataUrl || m[active.id] || scanUrl || null
+          return capRuntimeThumbnailStrings(next, slides)
         })
       })
       .catch(() => {
+        if (scan !== scanRequest.current) return
         setThumbs((m) => ({
           ...m,
           [active.id]: m[active.id] || null,
         }))
       })
-  }, [active])
+  }, [active, slides])
 
   return (
     <div className="flex h-screen w-screen min-h-0 flex-col overflow-hidden bg-background">
       <header
         className={cn(
-          'app-drag flex h-12 shrink-0 items-center border-b border-border px-3',
-          platform === 'darwin' && 'pl-[88px]',
+          'flex h-12 shrink-0 items-center border-b border-border px-3',
+          !showLegalNotice && !showUsageGuide && 'app-drag',
+          platform === 'darwin' && 'pl-[120px]',
           platform === 'win32' && 'pr-[150px]',
         )}
       >
         <img
           src={uhnLabsLogoUrl}
           alt="UHN Laboratory Medicine"
-          className="h-8 w-auto shrink-0"
+          className="h-8 min-w-0 object-contain object-left"
           draggable={false}
         />
-        <div className="app-no-drag ml-auto flex items-center gap-2">
-          <button
-            type="button"
-            className="inline-flex h-8 items-center rounded-md border border-border bg-card px-2 text-xs transition-colors hover:bg-background focus:outline-none focus:ring-2 focus:ring-[#1d335c] focus:ring-offset-2"
-            aria-label="Show how to use WSI Hive"
-            onClick={() => {
-              setShowUsageGuide(true)
-            }}
-          >
-            <CircleHelp className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-            How to use
-          </button>
-          <button
-            type="button"
-            className="inline-flex h-8 items-center rounded-md border border-border bg-card px-2 text-xs transition-colors hover:bg-background focus:outline-none focus:ring-2 focus:ring-[#1d335c] focus:ring-offset-2"
-            onClick={() => {
-              rescan()
-            }}
-          >
-            <RefreshCw className="mr-1 h-3.5 w-3.5" />
-            Rescan
-          </button>
-        </div>
+        <button
+          type="button"
+          className="app-no-drag titlebar-action ml-auto shrink-0"
+          aria-label="Show how to use WSI Hive"
+          aria-haspopup="dialog"
+          onClick={() => setShowUsageGuide(true)}
+        >
+          <CircleHelp className="size-4" strokeWidth={1.75} aria-hidden="true" />
+          How to use
+        </button>
+        {!showLegalNotice && !showUsageGuide && <WindowControls />}
       </header>
       <div className="flex min-h-0 min-w-0 flex-1">
         <aside
           className={cn(
             'flex shrink-0 flex-col border-r border-border bg-card transition-[width]',
-            sidebar ? 'w-72' : 'w-0 overflow-hidden',
+            sidebar ? 'w-72' : 'invisible w-0 overflow-hidden',
           )}
         >
-          <div className="flex h-9 items-center justify-between border-b border-border px-2">
-            <span className="text-xs font-medium">Slides</span>
+          <div className="flex h-9 shrink-0 items-center border-b border-border px-2">
+            {info && (
+              <button
+                type="button"
+                className="slide-header-action mr-1"
+                title={showSlidesRoot ? 'Hide slides folder path' : info.slidesRoot}
+                aria-label="Toggle slides folder path"
+                aria-expanded={showSlidesRoot}
+                onClick={() => {
+                  registerFolderSecretTap()
+                  setShowSlidesRoot((show) => !show)
+                }}
+              >
+                <FolderOpen className="size-4" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
-              className="rounded p-1 hover:bg-background"
+              className="slides-rescan group -ml-1 inline-flex h-7 items-center gap-2 rounded-md px-1 text-xs font-medium"
+              title="Rescan slides"
+              aria-label="Slides — rescan"
+              aria-busy={loading}
+              aria-disabled={loading}
+              onClick={() => { if (!loading) void rescan(true) }}
+            >
+              Slides
+              {loading ? (
+                <LoaderCircle className="size-3.5 text-[#536178] motion-safe:animate-spin" aria-hidden="true" />
+              ) : scanComplete ? (
+                <Check className="size-3.5 text-[#27634b]" aria-hidden="true" />
+              ) : (
+                <RefreshCw
+                  className="size-3.5 text-[#536178] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:transition-opacity"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+            <span role="status" aria-atomic="true" className="ml-1 text-xs text-muted-foreground">
+              {loading ? 'Scanning…' : scanComplete ? (
+                <span className="text-[#27634b]">Scanned<span className="sr-only">. {slides.length} slides found.</span></span>
+              ) : null}
+            </span>
+            <button
+              ref={sidebar ? sidebarButton : null}
+              type="button"
+              className="ml-auto rounded p-1 hover:bg-background"
               onClick={() => {
                 setSidebar((s) => !s)
               }}
               title="Toggle"
+              aria-label="Hide slides"
+              aria-expanded={sidebar}
             >
               {sidebar ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            {info && (
+            {info && (showSlidesRoot || showChangeFolderUnlocked) && (
               <div className="mb-2">
-                <div className="flex flex-wrap items-center gap-0.5">
+                {showChangeFolderUnlocked && (
                   <button
                     type="button"
-                    className="rounded p-1 text-muted-foreground hover:bg-background"
-                    title={showSlidesRoot ? 'Hide slides folder path' : info.slidesRoot}
-                    aria-label="Toggle slides folder path"
+                    className="rounded border border-border/70 bg-background px-1 py-px text-[9px] leading-tight text-muted-foreground hover:bg-background/80"
+                    title="Pick a different folder to scan for slides (this session only)"
                     onClick={() => {
-                      registerFolderSecretTap()
-                      setShowSlidesRoot((show) => !show)
+                      void changeScannedFolderPath()
                     }}
                   >
-                    <FolderOpen className="h-3.5 w-3.5" />
+                    change folder path
                   </button>
-                  {showChangeFolderUnlocked && (
-                    <button
-                      type="button"
-                      className="rounded border border-border/70 bg-background px-1 py-px text-[9px] leading-tight text-muted-foreground hover:bg-background/80"
-                      title="Pick a different folder to scan for slides (this session only)"
-                      onClick={() => {
-                        void changeScannedFolderPath()
-                      }}
-                    >
-                      change folder path
-                    </button>
-                  )}
-                </div>
+                )}
                 {showSlidesRoot && (
                   <p className="mt-1 break-all text-[10px] text-muted-foreground" title={info.slidesRoot}>
                     {info.slidesRoot}
@@ -562,18 +654,28 @@ export default function App() {
                 )}
               </div>
             )}
-            {loading && <p className="text-xs text-muted-foreground">Scanning…</p>}
             <ul className="flex flex-col gap-2">
               {slides.map((s) => {
                 const rawThumb = thumbs[s.id]
-                const evidenceThumb = s.thumbnailDataUrl
-                const activeThumb = active?.id === s.id && typeof rawThumb === 'string' ? rawThumb : undefined
-                const thumb = activeThumb || evidenceThumb || (rawThumb === null ? null : undefined)
-                const isNdpiEmbeddedThumb = Boolean(activeThumb) && s.ext.toLowerCase() === '.ndpi'
-                const thumbClassName = activeThumb
-                  ? cn('h-full w-full object-cover object-left', isNdpiEmbeddedThumb && 'rotate-90')
+                const scanThumb =
+                  typeof s.thumbnailDataUrl === 'string' && s.thumbnailDataUrl.length > 0
+                    ? s.thumbnailDataUrl
+                    : undefined
+                const thumb =
+                  typeof rawThumb === 'string'
+                    ? rawThumb
+                    : rawThumb === null
+                      ? null
+                      : scanThumb
+                const isNdpiEmbeddedThumb =
+                  active?.id === s.id &&
+                  typeof thumb === 'string' &&
+                  s.ext.toLowerCase() === '.ndpi' &&
+                  (!scanThumb || thumb !== scanThumb)
+                const thumbClassName = isNdpiEmbeddedThumb
+                  ? cn('h-full w-full object-cover object-left', 'rotate-90')
                   : 'h-full w-full object-contain'
-                const labelLines = slideLabelLines(s)
+                const labelLines = slideLabelLines(s, barcodes.get(s.id))
                 const canOpen = !s.unsupportedReason
                 return (
                   <li key={s.id}>
@@ -583,6 +685,7 @@ export default function App() {
                         void openSlide(s)
                       }}
                       title={s.unsupportedReason || labelLines.join('\n')}
+                      aria-current={active?.id === s.id ? 'true' : undefined}
                       className={cn(
                         'flex w-full flex-col overflow-hidden rounded-lg border p-2 text-left text-xs transition-colors',
                         active?.id === s.id
@@ -592,7 +695,7 @@ export default function App() {
                       )}
                     >
                       <div className="flex items-start gap-2">
-                        <div className="size-14 shrink-0 overflow-hidden rounded bg-background">
+                        <div aria-hidden="true" className="size-14 shrink-0 overflow-hidden rounded bg-background">
                           {typeof thumb === 'string' ? (
                             <img src={thumb} alt="" className={thumbClassName} />
                           ) : thumb === null ? (
@@ -622,23 +725,27 @@ export default function App() {
         </aside>
         {!sidebar && (
           <button
+            ref={sidebarButton}
             type="button"
             className="w-6 shrink-0 border-r border-border bg-card"
             onClick={() => {
               setSidebar(true)
             }}
             title="Show"
+            aria-label="Show slides"
+            aria-expanded={false}
           >
             <ChevronRight className="mx-auto h-4 w-4" />
           </button>
         )}
         <main className="relative min-h-0 min-w-0 flex-1 bg-white">
-          {err && <div className="absolute left-2 top-2 z-10 max-w-[90%] rounded bg-red-900/90 p-2 text-xs text-white">{err}</div>}
+          {err && <div role="alert" className="absolute left-2 top-2 z-10 max-w-[90%] rounded bg-red-900/90 p-2 text-xs text-white">{err}</div>}
           {wsiUrl ? (
             <WsiOsdView
               wsiUrl={wsiUrl}
               className="h-full w-full"
               onError={handleViewerError}
+              onViewportReady={endRecoveryVeil}
             />
           ) : openingSlide ? (
             <div className="flex h-full items-center justify-center px-8" role="status" aria-live="polite" aria-label="Loading slide">
@@ -655,7 +762,7 @@ export default function App() {
                 draggable={false}
                 aria-hidden="true"
               />
-              <div className="text-[rgb(0_0_0_/_0.28)]">Select a slide in the sidebar</div>
+              <div className="text-[#666]">Select a slide in the sidebar</div>
             </div>
           )}
         </main>
@@ -678,6 +785,19 @@ export default function App() {
             window.close()
           }}
         />
+      )}
+      {recoveryVeil && !showLegalNotice && (
+        <div
+          className="fixed inset-0 z-[45] flex flex-col items-center justify-center gap-3 bg-white"
+          role="status"
+          aria-live="polite"
+          aria-label="Reconnecting"
+        >
+          <div className="h-1 w-64 overflow-hidden rounded-full bg-zinc-200">
+            <div className="h-full w-2/5 animate-pulse rounded-full bg-zinc-400" />
+          </div>
+          <p className="text-xs text-slate-500">Reconnecting…</p>
+        </div>
       )}
     </div>
   )

@@ -3,7 +3,6 @@ import { dirname, join, normalize, sep } from 'node:path'
 import { getCacheRootDir } from '../main/cache-root'
 
 let slidesRootSessionOverride: string | null = null
-let portableDataRoot: string | null = null
 
 export function setSlidesRootSessionOverride(absolutePath: string | null): void {
   slidesRootSessionOverride = absolutePath
@@ -70,9 +69,5 @@ export function ensureSlidesDir(): string {
 }
 
 export function getPortableDataRoot(): string {
-  if (portableDataRoot) {
-    return portableDataRoot
-  }
-  portableDataRoot = getCacheRootDir(getApplicationRootDir())
-  return portableDataRoot
+  return getCacheRootDir(getApplicationRootDir())
 }

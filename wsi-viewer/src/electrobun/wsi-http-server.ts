@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs'
-import { open, readFile, stat } from 'node:fs/promises'
-import type { FileHandle } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
+import { readFileRange, closeSlideFiles, createSlideUrls, parseRange } from '../shared/slide-files'
 import type { Stats } from 'node:fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
@@ -14,128 +14,12 @@ import {
   readStoredZipEntryRange,
 } from '../main/zip-source'
 
-const MAX_OPEN_FILES = 16
 const MAX_FULL_FILE_BYTES = 16 * 1024 * 1024
-const ZIP_RANGE_CACHE_MAX = 64
-
-type CachedFile = {
-  handle: FileHandle
-  size: number
-  mtimeMs: number
-  inUse: number
-  closeAfterUse: boolean
-}
-
-type RangeParseResult =
-  | { kind: 'missing' }
-  | { kind: 'invalid' }
-  | { kind: 'range', start: number, end: number }
-
-const openFiles = new Map<string, CachedFile>()
-const storedZipRanges = new Map<string, { zipSize: number, zipMtimeMs: number, start: number, end: number, size: number }>()
-
-const enc = {
-  encode: (p: string) =>
-    Buffer.from(p, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, ''),
-  decode: (b: string) => {
-    const padded = b.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(b.length / 4) * 4, '=')
-    return Buffer.from(padded, 'base64').toString('utf8')
-  },
-}
+const sources = createSlideUrls()
 
 function displayNameFromSource(source: string): string {
   const zipSource = parseZipEntrySource(source)
   return zipSource ? pathPosix.basename(zipSource.entryName) : basename(source)
-}
-
-function parseRange(rangeHeader: string | undefined, size: number): RangeParseResult {
-  if (!rangeHeader) return { kind: 'missing' }
-  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim())
-  if (!match || (match[1] === '' && match[2] === '')) return { kind: 'invalid' }
-  let start = match[1] ? Number.parseInt(match[1], 10) : 0
-  let end = match[2] ? Number.parseInt(match[2], 10) : size - 1
-  if (match[1] === '' && match[2] !== '') {
-    const suffix = Number.parseInt(match[2], 10)
-    if (suffix <= 0) return { kind: 'invalid' }
-    start = Math.max(0, size - suffix)
-    end = size - 1
-  }
-  if (end >= size) end = size - 1
-  if (start < 0 || start >= size || start > end) return { kind: 'invalid' }
-  return { kind: 'range', start, end }
-}
-
-function closeCachedFile(entry: CachedFile) {
-  if (entry.inUse > 0) {
-    entry.closeAfterUse = true
-    return
-  }
-  void entry.handle.close().catch(() => {})
-}
-
-function evictOpenFiles() {
-  while (openFiles.size > MAX_OPEN_FILES) {
-    const oldest = openFiles.entries().next().value as [string, CachedFile] | undefined
-    if (!oldest) return
-    openFiles.delete(oldest[0])
-    closeCachedFile(oldest[1])
-  }
-}
-
-async function acquireCachedFile(abs: string, st: Stats): Promise<CachedFile> {
-  const cached = openFiles.get(abs)
-  if (cached && cached.size === st.size && cached.mtimeMs === st.mtimeMs) {
-    openFiles.delete(abs)
-    openFiles.set(abs, cached)
-    cached.inUse += 1
-    return cached
-  }
-
-  if (cached) {
-    openFiles.delete(abs)
-    closeCachedFile(cached)
-  }
-
-  const entry: CachedFile = {
-    handle: await open(abs, 'r'),
-    size: st.size,
-    mtimeMs: st.mtimeMs,
-    inUse: 1,
-    closeAfterUse: false,
-  }
-  openFiles.set(abs, entry)
-  evictOpenFiles()
-  return entry
-}
-
-function releaseCachedFile(entry: CachedFile) {
-  entry.inUse -= 1
-  if (entry.inUse <= 0 && entry.closeAfterUse) {
-    void entry.handle.close().catch(() => {})
-  }
-}
-
-async function getCachedStoredZipEntryFileRange(zipPath: string, entryName: string, zipStat: Stats) {
-  const key = `${zipPath}\0${entryName}`
-  const cached = storedZipRanges.get(key)
-  if (cached && cached.zipSize === zipStat.size && cached.zipMtimeMs === zipStat.mtimeMs) {
-    storedZipRanges.delete(key)
-    storedZipRanges.set(key, cached)
-    return cached
-  }
-  const range = await getStoredZipEntryFileRange(zipPath, entryName)
-  const next = {
-    zipSize: zipStat.size,
-    zipMtimeMs: zipStat.mtimeMs,
-    ...range,
-  }
-  storedZipRanges.set(key, next)
-  while (storedZipRanges.size > ZIP_RANGE_CACHE_MAX) {
-    const oldest = storedZipRanges.keys().next().value as string | undefined
-    if (!oldest) break
-    storedZipRanges.delete(oldest)
-  }
-  return next
 }
 
 function send(res: ServerResponse, status: number, headers: Record<string, string>, body?: Buffer | string) {
@@ -162,7 +46,6 @@ function sendInvalidRange(res: ServerResponse, fileSize: number, sendBody: boole
 }
 
 function sendFileStream(
-  req: IncomingMessage,
   res: ServerResponse,
   headers: Record<string, string>,
   source: string,
@@ -177,7 +60,7 @@ function sendFileStream(
     }
     res.destroy(error)
   })
-  req.once('close', () => stream.destroy())
+  res.once('close', () => stream.destroy())
   res.writeHead(status, {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, HEAD, OPTIONS',
@@ -189,7 +72,6 @@ function sendFileStream(
 }
 
 async function sendCachedFileStream(
-  req: IncomingMessage,
   res: ServerResponse,
   headers: Record<string, string>,
   source: string,
@@ -197,39 +79,12 @@ async function sendCachedFileStream(
   range: { start: number, end: number },
   status = 200,
 ) {
-  const file = await acquireCachedFile(source, fileStat)
-  let released = false
-  const release = () => {
-    if (released) {
-      return
-    }
-    released = true
-    releaseCachedFile(file)
+  if (range.end - range.start + 1 > MAX_FULL_FILE_BYTES) {
+    sendFileStream(res, headers, source, range, status)
+    return
   }
-  const stream = createReadStream('', {
-    fd: file.handle.fd,
-    autoClose: false,
-    start: range.start,
-    end: range.end,
-  })
-  stream.once('error', (error) => {
-    release()
-    if (!res.headersSent) {
-      send(res, 500, { 'content-type': 'text/plain' }, String(error))
-      return
-    }
-    res.destroy(error)
-  })
-  stream.once('close', release)
-  req.once('close', () => stream.destroy())
-  res.writeHead(status, {
-    'access-control-allow-origin': '*',
-    'access-control-allow-methods': 'GET, HEAD, OPTIONS',
-    'access-control-allow-headers': 'range, content-type',
-    'cache-control': 'no-store',
-    ...headers,
-  })
-  stream.pipe(res)
+  const data = await readFileRange(source, fileStat, range.start, range.end)
+  send(res, status, headers, data)
 }
 
 function sourceFromRequest(req: IncomingMessage): string | null {
@@ -239,7 +94,7 @@ function sourceFromRequest(req: IncomingMessage): string | null {
     return null
   }
   const id = url.pathname.slice(prefix.length)
-  return id ? enc.decode(id) : null
+  return id ? sources.lookup(id) ?? null : null
 }
 
 async function serveSource(req: IncomingMessage, res: ServerResponse, source: string) {
@@ -274,8 +129,8 @@ async function serveSource(req: IncomingMessage, res: ServerResponse, source: st
     }
     if (range.kind === 'missing') {
       if (fileSize > MAX_FULL_FILE_BYTES) {
-        const fileRange = await getCachedStoredZipEntryFileRange(zipSource.zipPath, zipSource.entryName, zipStat)
-        await sendCachedFileStream(req, res, {
+        const fileRange = await getStoredZipEntryFileRange(zipSource.zipPath, zipSource.entryName)
+        await sendCachedFileStream(res, {
           'content-length': String(fileSize),
           'content-type': 'application/octet-stream',
           'accept-ranges': 'bytes',
@@ -294,8 +149,8 @@ async function serveSource(req: IncomingMessage, res: ServerResponse, source: st
     }
 
     const { start, end } = range
-    const fileRange = await getCachedStoredZipEntryFileRange(zipSource.zipPath, zipSource.entryName, zipStat)
-    await sendCachedFileStream(req, res, {
+    const fileRange = await getStoredZipEntryFileRange(zipSource.zipPath, zipSource.entryName)
+    await sendCachedFileStream(res, {
       'content-type': 'application/octet-stream',
       'content-length': String(end - start + 1),
       'content-range': `bytes ${start}-${end}/${fileSize}`,
@@ -326,7 +181,7 @@ async function serveSource(req: IncomingMessage, res: ServerResponse, source: st
   }
   if (range.kind === 'missing') {
     if (fileSize > MAX_FULL_FILE_BYTES) {
-      sendFileStream(req, res, {
+      sendFileStream(res, {
         'content-length': String(fileSize),
         'content-type': 'application/octet-stream',
         'accept-ranges': 'bytes',
@@ -344,7 +199,7 @@ async function serveSource(req: IncomingMessage, res: ServerResponse, source: st
 
   const { start, end } = range
   const len = end - start + 1
-  await sendCachedFileStream(req, res, {
+  await sendCachedFileStream(res, {
     'content-type': 'application/octet-stream',
     'content-length': String(len),
     'content-range': `bytes ${start}-${end}/${fileSize}`,
@@ -354,6 +209,8 @@ async function serveSource(req: IncomingMessage, res: ServerResponse, source: st
 
 export async function startWsiHttpServer(): Promise<{ baseUrl: string, close: () => void }> {
   const server: Server = createServer((req, res) => {
+    // OpenSlide checks Accept-Ranges on HEAD before choosing lazy 1 MiB reads.
+    res.setHeader('access-control-expose-headers', 'Accept-Ranges, Content-Range')
     void (async () => {
       if (req.method === 'OPTIONS') {
         send(res, 204, {})
@@ -387,16 +244,13 @@ export async function startWsiHttpServer(): Promise<{ baseUrl: string, close: ()
     baseUrl: `http://127.0.0.1:${address.port}`,
     close: () => {
       server.close()
-      for (const entry of openFiles.values()) {
-        closeCachedFile(entry)
-      }
-      openFiles.clear()
-      storedZipRanges.clear()
+      sources.clear()
+      void closeSlideFiles()
     },
   }
 }
 
 export function toWsiHttpUrl(absoluteFilePath: string, baseUrl: string): string {
   const name = encodeURIComponent(displayNameFromSource(absoluteFilePath))
-  return `${baseUrl}/wsi/${enc.encode(absoluteFilePath)}?name=${name}`
+  return `${baseUrl}/wsi/${sources.issue(absoluteFilePath)}?name=${name}`
 }

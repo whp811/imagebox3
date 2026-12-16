@@ -13,31 +13,12 @@ if [ "$(uname -s 2>/dev/null || true)" = "Darwin" ] && [ "${SKIP_WIN+set}" != se
   export SKIP_WIN=1
 fi
 
-resolve_node() {
-  if [ -n "${NODE_BIN:-}" ]; then
-    if "$NODE_BIN" --version >/dev/null 2>&1; then
-      printf '%s\n' "$NODE_BIN"
-      return 0
-    fi
-    echo "NODE_BIN is set but does not run: $NODE_BIN" >&2
-    return 1
-  fi
+NODE_BIN="${NODE_BIN:-node}"
+if ! "$NODE_BIN" --version >/dev/null 2>&1; then
+  echo "Install Node.js or set NODE_BIN to its executable." >&2
+  exit 1
+fi
 
-  for candidate in \
-    "$(command -v node 2>/dev/null || true)" \
-    "$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node"; do
-    [ -n "$candidate" ] || continue
-    if "$candidate" --version >/dev/null 2>&1; then
-      printf '%s\n' "$candidate"
-      return 0
-    fi
-  done
-
-  echo "No working Node.js found. Install/fix Node, or set NODE_BIN=/path/to/node." >&2
-  return 1
-}
-
-NODE_BIN="$(resolve_node)"
 VITE_CLI="$ROOT/node_modules/vite/bin/vite.js"
 ELECTROBUN_CLI="$ROOT/node_modules/electrobun/bin/electrobun.cjs"
 

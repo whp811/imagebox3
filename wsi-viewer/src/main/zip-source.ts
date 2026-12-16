@@ -1,7 +1,8 @@
 import { Readable } from 'node:stream'
+import { readFileRange } from '../shared/slide-files'
 import { pipeline } from 'node:stream/promises'
 import { createWriteStream } from 'node:fs'
-import { mkdir, open as openFile, readdir, rename, stat, statfs, unlink, utimes } from 'node:fs/promises'
+import { mkdir, readdir, rename, stat, statfs, unlink, utimes } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join, posix as pathPosix } from 'node:path'
 import * as yauzl from 'yauzl'
@@ -27,6 +28,7 @@ export type ZipEntryInfo = {
   compressionMethod: number
   encrypted: boolean
   localHeaderOffset: number
+  dataOffset?: number
 }
 
 type ZipEntryCache = {
@@ -192,18 +194,23 @@ function openZipEntryReadStream(
   })
 }
 
-async function streamToBuffer(stream: Readable, maxBytes: number): Promise<Buffer> {
-  const chunks: Buffer[] = []
-  let total = 0
-  for await (const chunk of stream) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-    total += buf.length
-    if (total > maxBytes) {
-      throw new Error('ZIP entry is larger than allowed')
-    }
-    chunks.push(buf)
-  }
-  return Buffer.concat(chunks, total)
+function streamToBuffer(stream: Readable, maxBytes: number): Promise<Buffer> {
+  // yauzl's stored-entry streams can stall under async iteration on Node 22.
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let total = 0
+    stream.once('error', reject)
+    stream.once('end', () => resolve(Buffer.concat(chunks, total)))
+    stream.on('data', (chunk: Buffer) => {
+      total += chunk.length
+      if (total > maxBytes) {
+        reject(new Error('ZIP entry is larger than allowed'))
+        stream.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+  })
 }
 
 export async function readZipTextEntry(zipPath: string, entryName: string, maxBytes: number): Promise<string> {
@@ -238,33 +245,10 @@ export async function readStoredZipEntryRange(
   start: number,
   endInclusive: number,
 ): Promise<Buffer> {
-  const info = await getZipEntryInfo(zipPath, entryName)
-  if (!info) {
-    throw new Error(`ZIP entry not found: ${entryName}`)
-  }
-  if (info.encrypted) {
-    throw new Error(`ZIP entry is encrypted: ${entryName}`)
-  }
-  if (info.compressionMethod !== ZIP_STORED) {
-    throw new Error('ZIP slide entries must be stored without compression for WSI range reads')
-  }
-  const handle = await openFile(zipPath, 'r')
-  try {
-    const localHeader = Buffer.alloc(30)
-    const headerRead = await handle.read(localHeader, 0, localHeader.length, info.localHeaderOffset)
-    if (headerRead.bytesRead !== localHeader.length || localHeader.readUInt32LE(0) !== 0x04034b50) {
-      throw new Error(`Invalid ZIP local header for ${entryName}`)
-    }
-    const fileNameLength = localHeader.readUInt16LE(26)
-    const extraFieldLength = localHeader.readUInt16LE(28)
-    const dataOffset = info.localHeaderOffset + localHeader.length + fileNameLength + extraFieldLength
-    const length = endInclusive - start + 1
-    const buf = Buffer.alloc(length)
-    const result = await handle.read(buf, 0, length, dataOffset + start)
-    return buf.subarray(0, result.bytesRead)
-  } finally {
-    await handle.close().catch(() => undefined)
-  }
+  const range = await getStoredZipEntryFileRange(zipPath, entryName)
+  if (start < 0 || start >= range.size || endInclusive < start) return Buffer.alloc(0)
+  const end = Math.min(endInclusive, range.size - 1)
+  return readFileRange(zipPath, await stat(zipPath), range.start + start, range.start + end)
 }
 
 export async function getStoredZipEntryFileRange(
@@ -281,20 +265,17 @@ export async function getStoredZipEntryFileRange(
   if (info.compressionMethod !== ZIP_STORED) {
     throw new Error('ZIP slide entries must be stored without compression for direct file reads')
   }
-  const handle = await openFile(zipPath, 'r')
-  try {
-    const localHeader = Buffer.alloc(30)
-    const headerRead = await handle.read(localHeader, 0, localHeader.length, info.localHeaderOffset)
-    if (headerRead.bytesRead !== localHeader.length || localHeader.readUInt32LE(0) !== 0x04034b50) {
+  // The metadata cache is invalidated when the archive's size or modification time changes.
+  if (info.dataOffset === undefined) {
+    const offset = info.localHeaderOffset
+    const header = await readFileRange(zipPath, await stat(zipPath), offset, offset + 29)
+    if (header.readUInt32LE(0) !== 0x04034b50) {
       throw new Error(`Invalid ZIP local header for ${entryName}`)
     }
-    const fileNameLength = localHeader.readUInt16LE(26)
-    const extraFieldLength = localHeader.readUInt16LE(28)
-    const start = info.localHeaderOffset + localHeader.length + fileNameLength + extraFieldLength
-    return { start, end: start + info.uncompressedSize - 1, size: info.uncompressedSize }
-  } finally {
-    await handle.close().catch(() => undefined)
+    info.dataOffset = offset + header.length + header.readUInt16LE(26) + header.readUInt16LE(28)
   }
+  const start = info.dataOffset
+  return { start, end: start + info.uncompressedSize - 1, size: info.uncompressedSize }
 }
 
 function zipCachePath(cacheRoot: string, zipPath: string, entryName: string, info: ZipEntryInfo, zipFingerprint: string) {

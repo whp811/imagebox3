@@ -38,7 +38,7 @@ pub fn scan_for_slides(
     cache_root: &Path,
 ) -> Result<Vec<ScannedSlide>, Box<dyn std::error::Error + Send + Sync>> {
     let _ = std::fs::create_dir_all(slides_root);
-    let root = slides_root.to_path_buf();
+    let root = slides_root;
 
     fn push_plain(
         root: &Path,
@@ -67,10 +67,10 @@ pub fn scan_for_slides(
             label: file_name.clone(),
             specimen_id: None,
             stain: None,
-            file_name: Some(file_name.clone()),
+            ext: format!(".{}", ext_of(&file_name)),
+            file_name: Some(file_name),
             absolute_path: abs,
             relative_to_slides: rel,
-            ext: format!(".{}", ext_of(&file_name)),
             size_bytes: meta.len() as i64,
             source_type: None,
             zip_path: None,
@@ -101,6 +101,9 @@ pub fn scan_for_slides(
         for entry in entries.iter().filter(|e| is_wsi_file(&e.file_name)) {
             let source = make_zip_entry_source(&zip_str, &entry.file_name);
             let file_name = zip_basename(&entry.file_name);
+            if file_name.starts_with("._") {
+                continue;
+            }
             let unsupported_reason = if entry.encrypted {
                 Some("ZIP slide entry is encrypted. Use an unencrypted ZIP.".to_string())
             } else if entry.compression_method == 0 || entry.compression_method == 8 {
@@ -112,9 +115,12 @@ pub fn scan_for_slides(
                 ))
             };
             let requires_extraction = Some(entry.compression_method == 8);
-            let thumb = embedded_label_thumbnail::read_embedded_label_thumbnail_data_url(
-                &source, cache_root,
-            );
+            // Defer extraction of deflated slides until the user opens them.
+            let thumb = if !entry.encrypted && entry.compression_method == 0 {
+                embedded_label_thumbnail::read_embedded_label_thumbnail_data_url(&source, cache_root)
+            } else {
+                None
+            };
             out.push(ScannedSlide {
                 id: id_for_string(&source),
                 label: file_name.clone(),
@@ -139,23 +145,26 @@ pub fn scan_for_slides(
 
     let mut out: Vec<ScannedSlide> = Vec::new();
 
-    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+    for entry in WalkDir::new(root)
+        .into_iter()
+        .filter_entry(|e| {
+            let name = e.file_name().to_string_lossy();
+            !name.starts_with("._") && name != ".wsi-hive-data"
+        })
+        .filter_map(Result::ok)
+    {
         let path = entry.path();
         if entry.file_type().is_dir() {
             continue;
         }
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
         if is_zip(name) {
-            add_zip_slides(&root, path, cache_root, &mut out)?;
+            add_zip_slides(root, path, cache_root, &mut out)?;
         } else if is_wsi_file(name) {
-            push_plain(&root, path, cache_root, &mut out)?;
+            push_plain(root, path, cache_root, &mut out)?;
         }
     }
 
-    out.sort_by(|a, b| {
-        a.relative_to_slides
-            .to_ascii_lowercase()
-            .cmp(&b.relative_to_slides.to_ascii_lowercase())
-    });
+    out.sort_by_cached_key(|slide| slide.relative_to_slides.to_ascii_lowercase());
     Ok(out)
 }

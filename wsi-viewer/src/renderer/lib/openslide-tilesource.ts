@@ -4,115 +4,13 @@ import OpenSeadragon from 'openseadragon'
 
 const IS_ELECTROBUN = import.meta.env.VITE_ELECTROBUN === '1'
 const TS = 256
-const TILE_WORKERS = IS_ELECTROBUN ? 1 : 4
-const TILE_CACHE_SIZE = IS_ELECTROBUN ? 24 : 100
+// Each worker opens its own copy of the slide index and caches fetched ranges.
+const TILE_WORKERS = IS_ELECTROBUN || import.meta.env.VITE_TAURI === '1' ? 1 : 2
+const TILE_CACHE_SIZE = IS_ELECTROBUN ? 16 : 100
 const TILE_READ_TIMEOUT_MS = IS_ELECTROBUN ? 45_000 : 0
-const TILE_READ_CONCURRENCY = IS_ELECTROBUN ? 1 : TILE_WORKERS
-const TILE_READ_QUEUE_MAX = IS_ELECTROBUN ? 8 : 64
+const TILE_READ_CONCURRENCY = TILE_WORKERS
+const TILE_READ_QUEUE_MAX = IS_ELECTROBUN ? 6 : 64
 const WSI_SOURCE_RE = /\.(svs|tif|tiff|gtiff|ndpi)$/i
-const SHARED_CONTEXT_IDLE_MS = 15_000
-// Bound libopenslide internal cache + emscripten heap growth across a long
-// session. After this many slide opens, recycle the worker (terminate + spawn
-// fresh) on next release so the WebContent process never accumulates unbounded
-// WASM memory and crashes (which WKWebView would auto-recover by reloading the
-// page, looking like a full app restart to the user).
-const SHARED_CONTEXT_MAX_OPENS = IS_ELECTROBUN ? 8 : Infinity
-let sharedOpenSlidePromise = null
-let sharedOpenSlideContext = null
-let sharedOpenSlideReleaseId = null
-let sharedOpenSlideUsers = 0
-let sharedOpenSlideOpenCount = 0
-let sharedOpenSlideRecyclePending = false
-
-async function createOpenSlideContext(numWorkers) {
-  const { default: OpenSlide } = await import('@conflux-xyz/openslide-wasm')
-  const os = new OpenSlide({ workers: numWorkers || 1 })
-  await os.initialize()
-  return os
-}
-
-async function getOpenSlideContext(numWorkers) {
-  if (!IS_ELECTROBUN) {
-    return createOpenSlideContext(numWorkers)
-  }
-  if (sharedOpenSlideReleaseId) {
-    window.clearTimeout(sharedOpenSlideReleaseId)
-    sharedOpenSlideReleaseId = null
-  }
-  if (!sharedOpenSlidePromise) {
-    sharedOpenSlideOpenCount = 0
-    sharedOpenSlideRecyclePending = false
-    sharedOpenSlidePromise = createOpenSlideContext(numWorkers)
-      .then((os) => {
-        sharedOpenSlideContext = os
-        return os
-      })
-      .catch((error) => {
-        sharedOpenSlidePromise = null
-        sharedOpenSlideContext = null
-        throw error
-      })
-  }
-  sharedOpenSlideOpenCount += 1
-  if (sharedOpenSlideOpenCount >= SHARED_CONTEXT_MAX_OPENS) {
-    sharedOpenSlideRecyclePending = true
-  }
-  return sharedOpenSlidePromise
-}
-
-function terminateOpenSlideContext(os) {
-  try {
-    os?.workers?.forEach((w) => w.worker?.terminate?.())
-  } catch {
-    /* ignore */
-  }
-}
-
-function invalidateSharedOpenSlideContext(os) {
-  if (sharedOpenSlideReleaseId) {
-    window.clearTimeout(sharedOpenSlideReleaseId)
-    sharedOpenSlideReleaseId = null
-  }
-  if (sharedOpenSlideContext === os) {
-    sharedOpenSlidePromise = null
-    sharedOpenSlideContext = null
-    sharedOpenSlideOpenCount = 0
-    sharedOpenSlideRecyclePending = false
-  }
-  if (sharedOpenSlideUsers <= 0) {
-    terminateOpenSlideContext(os)
-  }
-}
-
-function releaseSharedOpenSlideContext(os) {
-  if (sharedOpenSlideContext !== os || sharedOpenSlideUsers > 0) {
-    return
-  }
-  if (sharedOpenSlideReleaseId) {
-    window.clearTimeout(sharedOpenSlideReleaseId)
-    sharedOpenSlideReleaseId = null
-  }
-  // If we hit the recycle threshold, terminate immediately rather than wait for
-  // idle. Next open will spin up a fresh worker with a fresh WASM heap.
-  if (sharedOpenSlideRecyclePending) {
-    sharedOpenSlidePromise = null
-    sharedOpenSlideContext = null
-    sharedOpenSlideOpenCount = 0
-    sharedOpenSlideRecyclePending = false
-    terminateOpenSlideContext(os)
-    return
-  }
-  sharedOpenSlideReleaseId = window.setTimeout(() => {
-    if (sharedOpenSlideContext === os && sharedOpenSlideUsers <= 0) {
-      sharedOpenSlidePromise = null
-      sharedOpenSlideContext = null
-      sharedOpenSlideOpenCount = 0
-      sharedOpenSlideRecyclePending = false
-      terminateOpenSlideContext(os)
-    }
-    sharedOpenSlideReleaseId = null
-  }, SHARED_CONTEXT_IDLE_MS)
-}
 
 function getImageSourceName(imageSource) {
   if (imageSource instanceof File) return imageSource.name
@@ -138,41 +36,18 @@ class OpenSlideWsi {
     this.numWorkers = Number.isInteger(numWorkers) ? numWorkers : 1
     this.os = null
     this.slide = null
-    this.usesSharedContext = false
     this.destroyed = false
     this.levelCount = 0
     this.levelDimensions = []
     this.levelDownsamples = []
   }
 
-  async init() {
-    this.os = await getOpenSlideContext(this.numWorkers)
-    if (this.destroyed) {
-      throw new Error('Slide open aborted')
-    }
+  async init(signal) {
+    const { default: OpenSlide } = await import('@conflux-xyz/openslide-wasm')
+    signal.throwIfAborted()
+    this.os = new OpenSlide({ workers: this.numWorkers })
+    await this.os.initialize()
     this.slide = await this.os.open(this.source)
-    if (IS_ELECTROBUN) {
-      this.usesSharedContext = true
-      sharedOpenSlideUsers += 1
-    }
-    if (this.destroyed) {
-      const closeRequest = this.slide.close?.()
-      let closeFailed = false
-      if (closeRequest?.catch) {
-        await closeRequest.catch(() => {
-          closeFailed = true
-        })
-      }
-      if (this.usesSharedContext) {
-        sharedOpenSlideUsers = Math.max(0, sharedOpenSlideUsers - 1)
-        this.usesSharedContext = false
-      }
-      if (closeFailed) {
-        invalidateSharedOpenSlideContext(this.os)
-      }
-      throw new Error('Slide open aborted')
-    }
-
     this.levelCount = await this.slide.getLevelCount()
     this.levelDimensions = []
     this.levelDownsamples = []
@@ -211,59 +86,13 @@ class OpenSlideWsi {
   }
 
   destroy() {
-    if (this.destroyed) {
-      return Promise.resolve()
-    }
+    if (this.destroyed) return
     this.destroyed = true
-    const slide = this.slide
-    const os = this.os
-    const usesSharedContext = this.usesSharedContext
-    this.usesSharedContext = false
+    // Each slide owns its workers. Termination also releases an in-progress
+    // synchronous range request, the mounted WASM filesystem and its heap.
+    this.os?.workers?.forEach(({ worker }) => worker.terminate())
+    this.os = null
     this.slide = null
-    const closeRequest = slide?.close?.()
-    let workersTerminated = false
-    let releasedSharedContext = false
-    const releaseSharedContext = () => {
-      if (!usesSharedContext || releasedSharedContext) {
-        return
-      }
-      releasedSharedContext = true
-      sharedOpenSlideUsers = Math.max(0, sharedOpenSlideUsers - 1)
-      releaseSharedOpenSlideContext(os)
-    }
-    const terminateWorkers = () => {
-      if (workersTerminated) {
-        return
-      }
-      workersTerminated = true
-      os?.workers?.forEach((w) => w.worker?.terminate?.())
-    }
-    if (closeRequest?.finally) {
-      if (IS_ELECTROBUN) {
-        return closeRequest
-          .catch(() => {
-            releaseSharedContext()
-            invalidateSharedOpenSlideContext(os)
-          })
-          .finally(() => {
-            releaseSharedContext()
-          })
-      }
-      const fallback = window.setTimeout(terminateWorkers, 1500)
-      return closeRequest
-        .catch(() => undefined)
-        .finally(() => {
-          window.clearTimeout(fallback)
-          terminateWorkers()
-        })
-    }
-    if (!IS_ELECTROBUN) {
-      terminateWorkers()
-    }
-    if (usesSharedContext) {
-      releaseSharedContext()
-    }
-    return Promise.resolve()
   }
 }
 
@@ -571,10 +400,25 @@ Object.defineProperty(OpenSlideTileSource.prototype, 'ready', {
   set() {},
 })
 
-export async function buildOpenSlideOpenSeadragonTileSource(wsiUrl: string) {
+export async function buildOpenSlideOpenSeadragonTileSource(wsiUrl: string, signal: AbortSignal) {
+  signal.throwIfAborted()
   const slide = new OpenSlideWsi(wsiUrl, TILE_WORKERS)
-  await slide.init()
-  const tileSource = new OpenSlideTileSource(slide, wsiUrl)
-  await tileSource.initFromOpenSlide()
-  return { slide, tileSource: tileSource as any }
+  // Terminating a worker does not resolve the library's pending RPC promise.
+  // Also reject the caller so a superseded open can finish immediately.
+  let onAbort
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try {
+    await Promise.race([slide.init(signal), aborted])
+    const tileSource = new OpenSlideTileSource(slide, wsiUrl)
+    await tileSource.initFromOpenSlide()
+    return { slide, tileSource: tileSource as any }
+  } catch (error) {
+    slide.destroy()
+    throw error
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
 }

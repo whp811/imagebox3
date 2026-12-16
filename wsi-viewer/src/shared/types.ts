@@ -3,6 +3,8 @@ export type ScannedSlide = {
   label: string
   specimenId?: string
   stain?: string
+  slideTitle?: string
+  imageId?: string
   fileName?: string
   absolutePath: string
   relativeToSlides: string

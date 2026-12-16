@@ -1,6 +1,7 @@
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { openslideWorker } from './scripts/openslide-worker'
 import { resolve } from 'node:path'
 
 /** WKWebView treats ws: separately from http:; Electrobun RPC uses ws://localhost:<port>. */
@@ -30,7 +31,7 @@ function electrobunHtmlPostProcess(): Plugin {
 
 export default defineConfig({
   root: resolve(__dirname, 'src/renderer'),
-  publicDir: resolve(__dirname, 'public'),
+  publicDir: false,
   base: './',
   define: {
     'import.meta.env.VITE_ELECTROBUN': JSON.stringify('1'),
@@ -48,5 +49,6 @@ export default defineConfig({
   resolve: {
     alias: { '@': resolve(__dirname, 'src/renderer') },
   },
-  plugins: [react(), electrobunHtmlPostProcess()],
+  plugins: [react(), openslideWorker(), electrobunHtmlPostProcess()],
+  worker: { plugins: () => [openslideWorker()] },
 })

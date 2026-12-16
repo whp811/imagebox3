@@ -6,10 +6,15 @@ declare global {
   interface Window {
     wsiApi: {
       platform: string
-      invoke?: (channel: string, ...args: unknown[]) => Promise<unknown>
+      windowControls?: {
+        minimize(): void
+        toggleMaximize(): void
+        close(): void
+        onMaximized(update: (maximized: boolean) => void): () => void
+      }
       getInfo: () => Promise<SlidesInfo>
       rescan: () => Promise<ScannedSlide[]>
-      pickSlidesFolder?: () => Promise<PickSlidesFolderResult>
+      pickSlidesFolder: () => Promise<PickSlidesFolderResult>
       pathToWsiUrl: (absolutePath: string) => Promise<string>
       embeddedLabelThumbnail: (absolutePath: string) => Promise<string | null>
     }

@@ -1,5 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { readFileSync, existsSync } from 'node:fs'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { mkdirSync } from 'node:fs'
+import { closeSlideFiles } from '../shared/slide-files'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { clearSessionCacheRoot, getCacheRootDir } from './cache-root'
@@ -17,20 +18,15 @@ import { readEmbeddedLabelThumbnailDataUrl } from './embedded-label-thumbnail'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 
-/**
- * Flash drive / portable: keep slides next to the app, but put mutable caches on the host
- * disk when possible. USB remains a fallback for locked-down machines.
- */
-if (app.isPackaged) {
-  try {
-    const data = getCacheRootDir(getApplicationRootDir())
-    app.setPath('userData', data)
-    app.setPath('cache', join(data, 'cache'))
-  } catch (e) {
-    console.warn('WSI Hive: could not set cache paths', e)
-  }
-}
-
+// Set both paths before Chromium initializes its default session.
+const data = getCacheRootDir(getApplicationRootDir())
+// Chromium keeps its own files locked until process exit. Separate them from
+// temporary slide data so the latter can be deleted on normal shutdown.
+const profile = join(dirname(data), 'electron-profile')
+mkdirSync(profile, { recursive: true })
+app.setPath('userData', profile)
+app.setPath('sessionData', profile)
+app.commandLine.appendSwitch('disable-http-cache')
 registerWsiSchemesEarly()
 
 function createWindow() {
@@ -41,35 +37,10 @@ function createWindow() {
           trafficLightPosition: { x: 16, y: 16 },
         }
       : process.platform === 'win32'
-        ? {
-            titleBarStyle: 'hidden' as const,
-            titleBarOverlay: {
-              color: '#fafafa',
-              symbolColor: '#111827',
-              height: 48,
-            },
-          }
+        ? { frame: false }
         : {}
 
   const preloadPath = join(__dirname, '../preload/index.mjs')
-  if (!app.isPackaged) {
-    console.info('[WSI Hive dev] Preload path:', preloadPath)
-    try {
-      if (existsSync(preloadPath)) {
-        const preloadSrc = readFileSync(preloadPath, 'utf8')
-        if (!preloadSrc.includes('pickSlidesFolder')) {
-          console.error(
-            '[WSI Hive dev] Preload file on disk has no pickSlidesFolder — run from wsi-viewer: npm run build',
-          )
-        }
-      } else {
-        console.error('[WSI Hive dev] Preload file missing — run from wsi-viewer: npm run build')
-      }
-    } catch (e) {
-      console.warn('[WSI Hive dev] Could not read preload for sanity check', e)
-    }
-  }
-
   const mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -77,6 +48,7 @@ function createWindow() {
     title: 'WSI Hive',
     ...titleBarOptions,
     webPreferences: {
+      partition: 'wsi-viewer', // In-memory session, including viewer local storage.
       contextIsolation: true,
       nodeIntegration: false,
       webSecurity: true,
@@ -84,6 +56,23 @@ function createWindow() {
       preload: preloadPath,
     },
   })
+  if (process.platform === 'win32') {
+    // Scope the caption actions to the window that owns this renderer.
+    const contents = mainWindow.webContents
+    const syncMaximized = () => {
+      if (!contents.isDestroyed()) contents.send('window:maximized', mainWindow.isMaximized())
+    }
+    mainWindow.on('maximize', syncMaximized)
+    mainWindow.on('unmaximize', syncMaximized)
+    mainWindow.on('restore', syncMaximized)
+    contents.ipc.on('window:query', syncMaximized)
+    contents.ipc.on('window:minimize', () => mainWindow.minimize())
+    contents.ipc.on('window:toggle-maximize', () => {
+      if (mainWindow.isMaximized()) mainWindow.unmaximize()
+      else mainWindow.maximize()
+    })
+    contents.ipc.on('window:close', () => mainWindow.close())
+  }
   const rendererDevUrl = process.env.ELECTRON_RENDERER_URL
   if (!app.isPackaged && rendererDevUrl) {
     mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
@@ -93,14 +82,10 @@ function createWindow() {
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
-  mainWindow.webContents.setWindowOpenHandler((d) => {
-    shell.openExternal(d.url)
-    return { action: 'deny' }
-  })
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
   mainWindow.on('closed', () => {
     setSlidesRootSessionOverride(null)
-    clearSessionCacheRoot()
   })
 }
 
@@ -116,7 +101,7 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('slides:rescan', async () => {
-    return scanForSlides(ensureSlidesDir(), { labelThumbnailCacheRoot: app.getPath('userData') })
+    return scanForSlides(ensureSlidesDir(), { labelThumbnailCacheRoot: data })
   })
   ipcMain.handle('slides:pickSlidesFolder', async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
@@ -142,11 +127,11 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('wsi:pathToUrl', async (_e, { absolutePath }: { absolutePath: string }) => {
-    const source = await materializeZipEntrySourceForViewing(absolutePath, app.getPath('userData'))
+    const source = await materializeZipEntrySourceForViewing(absolutePath, data)
     return toWsiUrl(source)
   })
   ipcMain.handle('wsi:embeddedLabelThumbnail', async (_e, { absolutePath }: { absolutePath: string }) => {
-    return (await readEmbeddedLabelThumbnailDataUrl(absolutePath, app.getPath('userData'))) || null
+    return (await readEmbeddedLabelThumbnailDataUrl(absolutePath, data)) || null
   })
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -157,9 +142,13 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('will-quit', () => {
+app.once('will-quit', (event) => {
+  event.preventDefault()
   setSlidesRootSessionOverride(null)
-  clearSessionCacheRoot()
+  void closeSlideFiles().finally(() => {
+    clearSessionCacheRoot()
+    app.quit()
+  })
 })
 
 export {}

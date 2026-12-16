@@ -37,7 +37,7 @@ if [ -n "$APP" ] && [ -d "$APP" ]; then
   exit 0
 fi
 
-echo "No macOS WSI Hive .app under .wsi-usb/ — copy a Mac build to .wsi-usb/mac/ or see PACK.md"
+echo "This drive does not include the Mac app. Contact the person who provided it."
 echo "Press Enter to close."
 read -r _
 exit 1

@@ -19,6 +19,13 @@ WSI_EXTS = {".svs", ".tif", ".tiff", ".gtiff", ".ndpi"}
 COPY_CHUNK_BYTES = 1024 * 1024
 
 
+def is_generated(path: Path) -> bool:
+    return any(
+        part.startswith("._") or part.lower() in {".ds_store", "thumbs.db", "desktop.ini", ".wsi-hive-data", "__macosx"}
+        for part in path.parts
+    )
+
+
 def is_wsi_entry(name: str) -> bool:
     return Path(name.replace("\\", "/")).suffix.lower() in WSI_EXTS
 
@@ -59,6 +66,8 @@ def copy_zip_with_stored_wsi_entries(src: Path, dst: Path) -> None:
     with zipfile.ZipFile(src, "r") as source_zip, zipfile.ZipFile(tmp, "w", allowZip64=True) as output_zip:
         output_zip.comment = source_zip.comment
         for info in source_zip.infolist():
+            if is_generated(Path(info.filename.replace("\\", "/"))):
+                continue
             if info.flag_bits & 0x1:
                 raise RuntimeError(f"Encrypted ZIP entries are not supported: {src}")
             if copy_zip_entry(source_zip, output_zip, info):
@@ -75,7 +84,7 @@ def copy_slides(src: Path, dst: Path) -> None:
 
     for path in src.rglob("*"):
         rel = path.relative_to(src)
-        if any(part == ".DS_Store" for part in rel.parts):
+        if is_generated(rel):
             continue
         target = dst / rel
         if path.is_dir():

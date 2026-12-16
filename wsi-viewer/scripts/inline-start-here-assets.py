@@ -9,6 +9,7 @@ Writes `Start Here.html` (self-contained, no external images).
 """
 from __future__ import annotations
 
+import argparse
 import base64
 import re
 import sys
@@ -38,6 +39,10 @@ def data_uri_for(path: Path) -> str:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--universal", type=Path, metavar="OUTPUT", help="Use universal bundle launchers")
+    args = parser.parse_args()
+    output = args.universal or OUTPUT
     if not TEMPLATE.is_file():
         print(f"Missing {TEMPLATE}", file=sys.stderr)
         sys.exit(1)
@@ -55,9 +60,13 @@ def main() -> None:
             raise SystemExit(f"Missing asset: {path}")
         return data_uri_for(path)
 
+    if args.universal:
+        text = text.replace("WSI Hive.exe", "WSI-Hive-Windows.bat")
+        text = text.replace("WSI Hive.app", "WSI-Hive-macOS.command")
+        text = text.replace(" Finder may show it as <strong>WSI Hive</strong>.", "")
     out = pattern.sub(repl, text)
-    OUTPUT.write_text(out, encoding="utf-8")
-    print(f"Wrote {OUTPUT} (embedded assets from {ASSETS})")
+    output.write_text(out, encoding="utf-8")
+    print(f"Wrote {output} (embedded assets from {ASSETS})")
 
 
 if __name__ == "__main__":

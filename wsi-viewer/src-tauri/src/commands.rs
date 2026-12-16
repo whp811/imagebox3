@@ -41,28 +41,24 @@ pub fn slides_rescan(state: State<'_, AppState>) -> Result<Vec<ScannedSlide>, St
         .session_slides_root
         .lock()
         .map_err(|e| e.to_string())?;
-    paths::ensure_slides_dir(session.as_deref());
-    let root = paths::slides_root(session.as_deref());
-    let _ = paths::ensure_cache_dir();
-    let cache = paths::cache_root_dir();
-    scan_rust::scan_for_slides(&root, &cache).map_err(|e| e.to_string())
+    let root = paths::ensure_slides_dir(session.as_deref());
+    drop(session);
+    scan_rust::scan_for_slides(&root, paths::ensure_cache_dir()?).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn wsi_path_to_url(absolute_path: String) -> Result<String, String> {
-    paths::ensure_cache_dir().map_err(|e| e.to_string())?;
-    let cache = paths::cache_root_dir();
+    let cache = paths::ensure_cache_dir()?;
     let materialized =
-        crate::zip_ops::materialize_zip_entry_source_for_viewing(&absolute_path, &cache)
+        crate::zip_ops::materialize_zip_entry_source_for_viewing(&absolute_path, cache)
             .map_err(|e| e.to_string())?;
     Ok(crate::wsi::to_wsi_url(&materialized))
 }
 
 #[tauri::command]
 pub fn wsi_embedded_label_thumbnail(absolute_path: String) -> Option<String> {
-    let _ = paths::ensure_cache_dir();
     embedded_label_thumbnail::read_embedded_label_thumbnail_data_url(
         &absolute_path,
-        &paths::cache_root_dir(),
+        paths::ensure_cache_dir().ok()?,
     )
 }

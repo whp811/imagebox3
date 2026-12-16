@@ -1,15 +1,13 @@
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join, extname, relative, basename, dirname, posix as pathPosix } from 'node:path'
-import { stat } from 'node:fs/promises'
 import { parseSlidePackageName } from '../shared/slide-package-meta'
 import type { ScannedSlide } from '../shared/types'
-import { readEmbeddedLabelThumbnailDataUrl } from './embedded-label-thumbnail'
+import { readEmbeddedSlideInfo } from './embedded-label-thumbnail'
 import { ZIP_DEFLATED, ZIP_STORED, listZipEntries, makeZipEntrySource, readZipEntryBuffer, readZipTextEntry } from './zip-source'
 
-const TIFF_WSI_EXTS = new Set([
+const WSI_EXTS = new Set([
   '.svs', '.tif', '.tiff', '.gtiff', '.ndpi',
 ])
-const WSI_EXTS = TIFF_WSI_EXTS
 
 const ZIP_EXT = '.zip'
 const TEXT_META_EXTS = new Set([
@@ -20,7 +18,8 @@ const LABEL_IMAGE_EXTS = new Set([
 ])
 const MAX_TEXT_META_BYTES = 512 * 1024
 const MAX_LABEL_IMAGE_BYTES = 3 * 1024 * 1024
-const DEFAULT_MAX_LIST_THUMBNAIL_BYTES = 512 * 1024
+/** Sidebar list thumbnails (Evidence / zip label art). 512KB rejected most real JPEG evidence; 2MiB keeps payload bounded while fitting typical phone-camera label shots. */
+const DEFAULT_MAX_LIST_THUMBNAIL_BYTES = 2 * 1024 * 1024
 const DEFAULT_MAX_SCAN_THUMBNAIL_CHARS = 16 * 1024 * 1024
 
 function isWsiFile(name: string) {
@@ -140,19 +139,27 @@ function mergeMeta(primary: SlideLabelMeta, fallback: SlideLabelMeta): SlideLabe
   }
 }
 
-async function readEvidenceLabelMeta(slidePath: string): Promise<SlideLabelMeta> {
-  const evidenceDir = await findLocalEvidenceDir(dirname(slidePath))
-  if (!evidenceDir) {
-    return {}
+// Aperio's Slide field is a scanner position. Only explicit identifiers belong in the sidebar.
+function slideFields(meta: SlideLabelMeta, fileName: string, description?: string) {
+  const fields = new Map<string, string>()
+  if (description?.startsWith('Aperio ')) {
+    for (const field of description.split('|').slice(1)) {
+      const eq = field.indexOf('=')
+      if (eq < 1) continue
+      const key = field.slice(0, eq).trim().toLowerCase().replace(/[ _]/g, '')
+      const value = field.slice(eq + 1).trim()
+      if (value && value.length <= 128 && !/[\x00-\x1f]/.test(value)) fields.set(key, value)
+    }
   }
+  const explicit = fields.get('barcode') || fields.get('specimenid') || fields.get('slideid')
+  const specimenId = meta.specimenId || (explicit && /^[\w.-]+$/.test(explicit) ? explicit : undefined)
+  const stain = meta.stain || normalizeStain(fields.get('stain') || fields.get('stainname'))
+  const slideTitle = fields.get('title')
+  const imageId = fields.get('imageid')
+  return { specimenId, stain, slideTitle, imageId, label: specimenId || slideTitle || imageId || fileName }
+}
 
-  let files: string[] = []
-  try {
-    files = await listLocalEvidenceFiles(evidenceDir)
-  } catch {
-    return {}
-  }
-
+async function readEvidenceLabelMeta(files: string[]): Promise<SlideLabelMeta> {
   let meta: SlideLabelMeta = {}
   for (const path of files) {
     if (!isTextMetaEntry(path)) {
@@ -177,19 +184,14 @@ async function readEvidenceLabelMeta(slidePath: string): Promise<SlideLabelMeta>
   return meta
 }
 
-async function readEvidenceThumbnailDataUrl(slidePath: string): Promise<string | undefined> {
-  const evidenceDir = await findLocalEvidenceDir(dirname(slidePath))
-  if (!evidenceDir) {
-    return undefined
-  }
-  const files = await listLocalEvidenceFiles(evidenceDir).catch(() => [])
+async function readEvidenceThumbnailDataUrl(evidenceDir: string, files: string[]): Promise<string | undefined> {
   for (const path of sortLabelImageCandidates(files.filter(isLabelImageEntry), evidenceDir)) {
     const mime = imageMimeForEntry(path)
     if (!mime) {
       continue
     }
     const fileStat = await stat(path).catch(() => null)
-    if (!fileStat || fileStat.size > Math.min(MAX_LABEL_IMAGE_BYTES, maxListThumbnailBytes())) {
+    if (!fileStat || fileStat.size > MAX_LABEL_IMAGE_BYTES) {
       continue
     }
     const data = await readFile(path).catch(() => Buffer.alloc(0))
@@ -200,33 +202,12 @@ async function readEvidenceThumbnailDataUrl(slidePath: string): Promise<string |
   return undefined
 }
 
-/** Evidence label image first; else embedded WSI label strip (same source as viewer sidebar when slide selected). */
-async function resolveListThumbnailDataUrl(
-  absolutePath: string,
-  labelThumbnailCacheRoot?: string,
-): Promise<string | undefined> {
-  const fromEvidence = await readEvidenceThumbnailDataUrl(absolutePath)
-  if (fromEvidence) {
-    return fromEvidence
-  }
-  if (labelThumbnailCacheRoot) {
-    return readEmbeddedLabelThumbnailDataUrl(absolutePath, labelThumbnailCacheRoot)
-  }
-  return undefined
-}
-
 function readPathLabelMeta(slidePath: string): SlideLabelMeta {
   const pathText = `${dirname(slidePath)} ${basename(slidePath)}`
   return mergeMeta(parseSlidePackageName(pathText), {
     specimenId: parseSpecimenId(pathText),
     stain: parseStain(pathText),
   })
-}
-
-async function readSlideLabelMeta(path: string): Promise<SlideLabelMeta> {
-  const pathMeta = readPathLabelMeta(path)
-  const evidenceMeta = await readEvidenceLabelMeta(path)
-  return mergeMeta(evidenceMeta, pathMeta)
 }
 
 function isTextMetaEntry(name: string) {
@@ -256,12 +237,6 @@ function imageMimeForEntry(name: string) {
     default:
       return undefined
   }
-}
-
-async function findLocalEvidenceDir(slideDir: string) {
-  const entries = await readdir(slideDir, { withFileTypes: true }).catch(() => [])
-  const evidence = entries.find((entry) => entry.isDirectory() && isEvidenceDirName(entry.name))
-  return evidence ? join(slideDir, evidence.name) : undefined
 }
 
 async function listLocalEvidenceFiles(root: string): Promise<string[]> {
@@ -439,7 +414,7 @@ async function readZipLabelImageDataUrl(
     if (!mime) {
       continue
     }
-    const data = await readZipEntryBuffer(zipPath, entryName, Math.min(MAX_LABEL_IMAGE_BYTES, maxListThumbnailBytes())).catch(() => Buffer.alloc(0))
+    const data = await readZipEntryBuffer(zipPath, entryName, MAX_LABEL_IMAGE_BYTES).catch(() => Buffer.alloc(0))
     if (data.length > 0) {
       return `data:${mime};base64,${data.toString('base64')}`
     }
@@ -478,16 +453,17 @@ export async function scanForSlides(root: string, options?: ScanForSlidesOptions
     }
     const entries = await listZipEntries(zipPath).catch(() => [])
     const zipEntryNames = entries.map((entry) => entry.fileName)
-    const wsiEntries = entries.filter((entry) => isWsiFile(entry.fileName))
+    const wsiEntries = entries.filter((entry) => isWsiFile(entry.fileName) && !zipBasename(entry.fileName).startsWith('._'))
     for (const entry of wsiEntries) {
       const fileName = zipBasename(entry.fileName)
       const source = makeZipEntrySource(zipPath, entry.fileName)
       const meta = await readZipSlideLabelMeta(zipPath, entry.fileName, zipEntryNames, wsiEntries.length === 1)
-      let thumbnailDataUrl = await readZipLabelImageDataUrl(zipPath, entry.fileName, zipEntryNames, wsiEntries.length === 1)
-      if (!thumbnailDataUrl) {
-        thumbnailDataUrl = await resolveListThumbnailDataUrl(source, cacheRoot)
-      }
-      thumbnailDataUrl = keepScanThumbnail(thumbnailDataUrl)
+      const labelImage = await readZipLabelImageDataUrl(zipPath, entry.fileName, zipEntryNames, wsiEntries.length === 1)
+      // A label preview must never trigger extraction of a compressed slide.
+      const embedded = !labelImage && !entry.encrypted && entry.compressionMethod === ZIP_STORED && cacheRoot
+        ? await readEmbeddedSlideInfo(source, cacheRoot).catch(() => undefined)
+        : undefined
+      const thumbnailDataUrl = keepScanThumbnail(labelImage ?? embedded?.thumbnailDataUrl)
       const unsupportedReason = entry.encrypted
         ? 'ZIP slide entry is encrypted. Use an unencrypted ZIP.'
         : entry.compressionMethod === ZIP_STORED || entry.compressionMethod === ZIP_DEFLATED
@@ -495,9 +471,7 @@ export async function scanForSlides(root: string, options?: ScanForSlidesOptions
           : `Unsupported ZIP compression method: ${entry.compressionMethod}`
       out.push({
         id: Buffer.from(source, 'utf8').toString('base64url'),
-        label: meta.specimenId || fileName,
-        specimenId: meta.specimenId,
-        stain: meta.stain,
+        ...slideFields(meta, fileName, embedded?.description),
         fileName,
         absolutePath: source,
         relativeToSlides: `${relative(root, zipPath)}!/${entry.fileName}`,
@@ -521,7 +495,12 @@ export async function scanForSlides(root: string, options?: ScanForSlidesOptions
     } catch {
       return
     }
+    // Sibling slides share sidecars. Read them once per folder, fresh on each rescan.
+    const evidence = entries.find((entry) => entry.isDirectory() && isEvidenceDirName(entry.name))
+    let evidenceMeta: SlideLabelMeta | undefined
+    let evidenceThumbnail: string | undefined
     for (const e of entries) {
+      if (e.name.startsWith('._') || e.name === '.wsi-hive-data') continue
       const p = join(dir, e.name)
       if (e.isDirectory()) {
         await walk(p)
@@ -533,19 +512,26 @@ export async function scanForSlides(root: string, options?: ScanForSlidesOptions
           continue
         }
         const rel = relative(root, p)
-        const meta = await readSlideLabelMeta(p)
+        if (evidence && !evidenceMeta) {
+          const evidenceDir = join(dir, evidence.name)
+          const files = await listLocalEvidenceFiles(evidenceDir).catch(() => [])
+          evidenceMeta = await readEvidenceLabelMeta(files)
+          evidenceThumbnail = await readEvidenceThumbnailDataUrl(evidenceDir, files)
+        }
+        const meta = mergeMeta(evidenceMeta ?? {}, readPathLabelMeta(p))
+        const embedded = !evidenceThumbnail && cacheRoot
+          ? await readEmbeddedSlideInfo(p, cacheRoot).catch(() => undefined)
+          : undefined
         const fileName = basename(p)
         out.push({
           id: Buffer.from(p, 'utf8').toString('base64url'),
-          label: meta.specimenId || fileName,
-          specimenId: meta.specimenId,
-          stain: meta.stain,
+          ...slideFields(meta, fileName, embedded?.description),
           fileName,
           absolutePath: p,
           relativeToSlides: rel,
           ext: extname(e.name).toLowerCase(),
           sizeBytes: s.size,
-          thumbnailDataUrl: keepScanThumbnail(await resolveListThumbnailDataUrl(p, cacheRoot)),
+          thumbnailDataUrl: keepScanThumbnail(evidenceThumbnail ?? embedded?.thumbnailDataUrl),
         })
       }
     }

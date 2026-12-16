@@ -2,7 +2,9 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import './index.css'
-import { detectCrashRecovery, startHeartbeat } from './lib/session-persistence'
+import { detectCrashRecovery, readActiveSlide, startHeartbeat } from './lib/session-persistence'
+
+const RECOVER_HOLD_MS = 900
 
 async function bootstrap() {
   if (import.meta.env.VITE_TAURI === '1') {
@@ -11,14 +13,28 @@ async function bootstrap() {
   }
 }
 
+/** Neutral splash — reads like brief UI stall, not “crash” or “reconnect”. */
+function BriefActivityVeil() {
+  return (
+    <div
+      className="flex min-h-screen flex-col items-center justify-center bg-white px-6"
+      role="progressbar"
+      aria-busy="true"
+      aria-label="Loading"
+    >
+      <div className="h-1 w-56 overflow-hidden rounded-full bg-zinc-100">
+        <div className="h-full w-2/5 animate-pulse rounded-full bg-zinc-300" />
+      </div>
+    </div>
+  )
+}
+
 function ElectrobunBootstrapGate() {
   const [phase, setPhase] = useState<'boot' | 'ok' | 'fail'>('boot')
   const [failMessage, setFailMessage] = useState('')
-  // Detect once, synchronously: was there a fresh heartbeat from a previous
-  // page instance? If yes, the WebContent process likely crashed and reloaded
-  // us — present this as a brief "Reconnecting…" freeze rather than a cold
-  // start so the user does not perceive an app restart.
   const [recovering] = useState(() => detectCrashRecovery())
+  const [silentRecover] = useState(() => recovering || readActiveSlide() !== null)
+  const [gateLifted, setGateLifted] = useState(() => !recovering)
 
   useEffect(() => {
     const stopHeartbeat = startHeartbeat()
@@ -41,21 +57,19 @@ function ElectrobunBootstrapGate() {
     }
   }, [])
 
+  useEffect(() => {
+    if (phase !== 'ok') return
+    if (!recovering) {
+      setGateLifted(true)
+      return
+    }
+    const t = window.setTimeout(() => setGateLifted(true), RECOVER_HOLD_MS)
+    return () => window.clearTimeout(t)
+  }, [phase, recovering])
+
   if (phase === 'boot') {
     if (recovering) {
-      return (
-        <div
-          className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white px-6 text-center text-sm text-slate-700"
-          role="status"
-          aria-live="polite"
-          aria-label="Reconnecting"
-        >
-          <div className="h-1 w-64 overflow-hidden rounded-full bg-zinc-200">
-            <div className="h-full w-2/5 animate-pulse rounded-full bg-zinc-400" />
-          </div>
-          <p className="text-xs text-slate-500">Reconnecting…</p>
-        </div>
-      )
+      return <BriefActivityVeil />
     }
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-white px-6 text-center text-sm text-slate-700">
@@ -74,7 +88,11 @@ function ElectrobunBootstrapGate() {
     )
   }
 
-  return <App />
+  if (!gateLifted) {
+    return <BriefActivityVeil />
+  }
+
+  return <App electrobunSilentRecover={silentRecover} />
 }
 
 void bootstrap()

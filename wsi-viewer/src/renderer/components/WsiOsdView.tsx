@@ -7,9 +7,10 @@ type Props = {
   wsiUrl: string | null
   className?: string
   onError?: (e: string) => void
+  /** Fires once the viewport has opened and the first tile draw completed (or OSD fell back to open-only). */
+  onViewportReady?: () => void
 }
 
-const osdImagePrefixUrl = `${import.meta.env.BASE_URL || './'}osd/images/`
 const isElectrobun = import.meta.env.VITE_ELECTROBUN === '1'
 const animationTime = isElectrobun ? 0.08 : 0.15
 const blendTime = isElectrobun ? 0 : 0.05
@@ -17,8 +18,8 @@ const imageLoaderLimit = isElectrobun ? 2 : 5
 // Smaller cache in WKWebView. Each entry is a 256² ARGB canvas (~256KB) +
 // IOSurface backing; aggregate cache across many slides was a contributor to
 // WebContent OOM crashes during long sessions.
-const maxImageCacheCount = isElectrobun ? 40 : 300
-const maxTilesPerFrame = isElectrobun ? 2 : 1
+const maxImageCacheCount = isElectrobun ? 28 : 300
+const maxTilesPerFrame = isElectrobun ? 2 : 4
 const maxZoomPixelRatio = isElectrobun ? 1.75 : 4
 const minScrollDeltaTime = isElectrobun ? 70 : 50
 const smoothTileEdgesMinZoom = isElectrobun ? Infinity : 1.1
@@ -28,7 +29,7 @@ const tileTimeout = 1000 * 1000
 /**
  * OpenSeadragon + OpenSlide WASM. Destroys previous viewer on URL change.
  */
-export function WsiOsdView({ wsiUrl, className, onError }: Props) {
+export function WsiOsdView({ wsiUrl, className, onError, onViewportReady }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<ReturnType<typeof OpenSeadragon> | null>(null)
   const tileSourceRef = useRef<{ destroy?: () => void } | null>(null)
@@ -92,6 +93,7 @@ export function WsiOsdView({ wsiUrl, className, onError }: Props) {
       return
     }
     let cancelled = false
+    const opening = new AbortController()
     let finishId: number | undefined
     setReady(false)
     setShowLoader(true)
@@ -99,11 +101,11 @@ export function WsiOsdView({ wsiUrl, className, onError }: Props) {
     ;(async () => {
       try {
         await destroy()
-        if (!ref.current) {
+        if (cancelled || !ref.current) {
           return
         }
         ref.current.style.background = '#ffffff'
-        const { slide, tileSource } = await buildOpenSlideOpenSeadragonTileSource(wsiUrl)
+        const { slide, tileSource } = await buildOpenSlideOpenSeadragonTileSource(wsiUrl, opening.signal)
         if (cancelled) {
           tileSource.destroy?.()
           slide.destroy?.()
@@ -129,7 +131,6 @@ export function WsiOsdView({ wsiUrl, className, onError }: Props) {
           timeout: tileTimeout,
           showNavigationControl: false,
           placeholderFillStyle: '#ffffff',
-          prefixUrl: osdImagePrefixUrl,
         })
         viewerRef.current = v
         v.container.style.background = '#ffffff'
@@ -146,6 +147,7 @@ export function WsiOsdView({ wsiUrl, className, onError }: Props) {
               if (!cancelled) {
                 setReady(true)
                 setShowLoader(false)
+                onViewportReady?.()
               }
             }, 140)
           }
@@ -163,12 +165,13 @@ export function WsiOsdView({ wsiUrl, className, onError }: Props) {
     })()
     return () => {
       cancelled = true
+      opening.abort()
       if (finishId) {
         window.clearTimeout(finishId)
       }
       void destroy()
     }
-  }, [wsiUrl, destroy, onError])
+  }, [wsiUrl, destroy, onError, onViewportReady])
 
   useEffect(() => {
     if (!showLoader || ready) {

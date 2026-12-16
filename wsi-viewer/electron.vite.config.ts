@@ -1,5 +1,6 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { openslideWorker } from './scripts/openslide-worker'
 import { resolve } from 'node:path'
 
 export default defineConfig({
@@ -23,7 +24,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
-    publicDir: resolve(__dirname, 'public'),
+    publicDir: false,
     server: {
       port: 5183,
       strictPort: true
@@ -40,6 +41,7 @@ export default defineConfig({
     resolve: {
       alias: { '@': resolve(__dirname, 'src/renderer') }
     },
-    plugins: [react()]
+    plugins: [react(), openslideWorker()],
+    worker: { plugins: () => [openslideWorker()] }
   }
 })

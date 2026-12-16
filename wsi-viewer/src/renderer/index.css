@@ -10,7 +10,7 @@
     --card-foreground: 0 0% 9%;
     --primary: 0 0% 15%;
     --primary-foreground: 0 0% 98%;
-    --muted-foreground: 0 0% 45%;
+    --muted-foreground: 0 0% 40%;
     --border: 0 0% 90%;
     --ring: 0 0% 9%;
   }
@@ -26,6 +26,54 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+@layer components {
+  .viewer-dialog {
+    @apply fixed inset-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden border-0;
+  }
+  .viewer-dialog::backdrop { background: transparent; }
+  .titlebar-action {
+    @apply inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md
+      px-2.5 text-[13px] font-medium text-[#435570];
+  }
+  .slide-header-action {
+    @apply inline-flex size-7 items-center justify-center rounded-md text-[#536178];
+  }
+  .titlebar-action, .slide-header-action, .slides-rescan {
+    @apply hover:bg-[#edf1f6] hover:text-[#1d335c] active:bg-[#e2e8ef];
+  }
+  .titlebar-action:focus-visible, .slide-header-action:focus-visible, .slides-rescan:focus-visible {
+    outline: 2px solid #1d335c;
+    outline-offset: 1px;
+  }
+  .slides-rescan[aria-disabled="true"] { cursor: progress; }
+  .window-controls {
+    @apply fixed right-0 top-0 z-50 flex h-12 select-none text-[#111827];
+  }
+  .window-controls button {
+    @apply grid h-full w-[46px] cursor-default place-items-center hover:bg-black/10 active:bg-black/20;
+  }
+  .window-controls button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
+  }
+  .window-controls .window-close {
+    @apply hover:bg-[#c42b1c] hover:text-white active:bg-[#a52518];
+  }
+  .window-controls svg {
+    @apply pointer-events-none size-3 fill-none stroke-current;
+  }
+  @media (max-width: 900px) {
+    .viewer-dialog:has(.window-controls) > .h-screen {
+      padding-top: 48px;
+    }
+  }
+  @media (max-height: 600px) and (max-width: 1200px) {
+    .viewer-dialog.grid:has(.window-controls) {
+      padding-top: 48px;
+    }
   }
 }
 

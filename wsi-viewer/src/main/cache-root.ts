@@ -1,24 +1,12 @@
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 const APP_CACHE_DIR_NAME = 'WSI Hive'
 let sessionCacheRoot: string | null = null
 
-function canUseCacheRoot(path: string): boolean {
-  try {
-    mkdirSync(path, { recursive: true })
-    const probe = join(path, '.write-test')
-    writeFileSync(probe, 'ok')
-    unlinkSync(probe)
-    return true
-  } catch {
-    return false
-  }
-}
-
-function hostCacheRoot(): string | null {
+function hostCacheRoot(): string {
   if (process.platform === 'darwin') {
     return join(homedir(), 'Library', 'Caches', APP_CACHE_DIR_NAME)
   }
@@ -30,39 +18,38 @@ function hostCacheRoot(): string | null {
   return join(base, 'wsi-hive')
 }
 
-function hideOnWindows(path: string) {
-  if (process.platform === 'win32' && existsSync(path)) {
-    execFile('attrib', ['+h', path], { windowsHide: true }, () => undefined)
-  }
-}
-
 export function getCacheRootDir(applicationRoot: string): string {
+  if (sessionCacheRoot) return sessionCacheRoot
   const override = process.env.WSI_HIVE_CACHE_ROOT
-  if (override && canUseCacheRoot(override)) {
-    sessionCacheRoot = override
-    return override
-  }
+  const portable = resolve(applicationRoot, '.wsi-hive-data')
+  const mode = process.env.WSI_HIVE_FORCE_PORTABLE_CACHE
+  const roots = mode === '1' ? [portable]
+    : mode === '0' ? [hostCacheRoot(), portable] : [portable, hostCacheRoot()]
+  if (override) roots.unshift(resolve(override))
 
-  const portableRoot = join(applicationRoot, '.wsi-hive-data')
-  if (process.env.WSI_HIVE_FORCE_PORTABLE_CACHE !== '1') {
-    const hostRoot = hostCacheRoot()
-    if (hostRoot && canUseCacheRoot(hostRoot)) {
-      sessionCacheRoot = hostRoot
-      return hostRoot
+  for (const root of roots) {
+    try {
+      mkdirSync(root, { recursive: true })
+      // Only the freshly created subdirectory belongs to this instance.
+      sessionCacheRoot = mkdtempSync(join(root, 'session-'))
+    } catch {
+      continue
     }
+    if (root === portable && process.platform === 'win32') {
+      execFile('attrib', ['+h', portable], { windowsHide: true }, () => undefined)
+    }
+    return sessionCacheRoot
   }
-
-  mkdirSync(portableRoot, { recursive: true })
-  hideOnWindows(portableRoot)
-  sessionCacheRoot = portableRoot
-  return portableRoot
+  throw new Error('WSI Hive could not create a writable session folder.')
 }
 
 export function clearSessionCacheRoot(): void {
-  if (!sessionCacheRoot) {
-    return
-  }
+  if (!sessionCacheRoot) return
   const target = sessionCacheRoot
   sessionCacheRoot = null
-  rmSync(target, { recursive: true, force: true })
+  try {
+    rmSync(target, { recursive: true, force: true, maxRetries: 2 })
+  } catch {
+    console.warn('WSI Hive could not fully clear its session folder.')
+  }
 }

@@ -607,10 +607,15 @@ async function imageDataUrlForIfd(reader: TiffReader, ifd: TiffIfd) {
   return rgbPngDataUrl(rasterToRgb(raster, ifd), ifd.width, ifd.height)
 }
 
-async function readFromReader(reader: TiffReader) {
+type EmbeddedSlideInfo = { description?: string; thumbnailDataUrl?: string }
+
+async function readFromReader(reader: TiffReader): Promise<EmbeddedSlideInfo> {
   const ifds = await readIfds(reader)
   const labelIfd = selectLabelIfd(ifds)
-  return labelIfd ? imageDataUrlForIfd(reader, labelIfd) : undefined
+  return {
+    description: ifds[0]?.description,
+    thumbnailDataUrl: labelIfd ? await imageDataUrlForIfd(reader, labelIfd) : undefined,
+  }
 }
 
 async function readFromFile(path: string) {
@@ -622,7 +627,7 @@ async function readFromFile(path: string) {
   }
 }
 
-export async function readEmbeddedLabelThumbnailDataUrl(source: string, cacheRoot: string) {
+export async function readEmbeddedSlideInfo(source: string, cacheRoot: string): Promise<EmbeddedSlideInfo> {
   const zipSource = parseZipEntrySource(source)
   if (!zipSource) {
     return readFromFile(source)
@@ -630,12 +635,16 @@ export async function readEmbeddedLabelThumbnailDataUrl(source: string, cacheRoo
 
   const info = await getZipEntryInfo(zipSource.zipPath, zipSource.entryName)
   if (!info || info.encrypted) {
-    return undefined
+    return {}
   }
   if (info.compressionMethod === ZIP_STORED) {
     return readFromReader(new StoredZipReader(zipSource.zipPath, zipSource.entryName))
   }
 
   const materializedPath = await materializeZipEntrySourceForViewing(source, cacheRoot)
-  return materializedPath === source ? undefined : readFromFile(materializedPath)
+  return materializedPath === source ? {} : readFromFile(materializedPath)
+}
+
+export async function readEmbeddedLabelThumbnailDataUrl(source: string, cacheRoot: string) {
+  return (await readEmbeddedSlideInfo(source, cacheRoot)).thumbnailDataUrl
 }

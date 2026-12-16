@@ -6,8 +6,8 @@
  * restart: legal notice reappears, active slide disappears. We persist enough
  * state in localStorage to (a) auto-skip the legal notice when we recently
  * accepted, and (b) re-open the previously active slide. A periodic heartbeat
- * lets the bootstrap gate detect a recent crash and show a "Reconnecting…"
- * splash instead of the cold-start UI.
+ * lets the bootstrap gate detect a recent crash and show a brief neutral
+ * loading veil instead of the cold-start UI.
  */
 
 const STORAGE_PREFIX = 'wsi-hive:'
@@ -18,9 +18,9 @@ const SIDEBAR_KEY = `${STORAGE_PREFIX}sidebar-open`
 
 const HEARTBEAT_INTERVAL_MS = 4_000
 // If the last heartbeat is fresher than this, we treat the page load as a
-// crash recovery rather than a cold start. Sized to span a typical WKWebView
-// auto-recovery window (the page reloads almost immediately).
-const RECOVERY_WINDOW_MS = 60_000
+// crash recovery rather than a cold start. Sized past WK reload jitter +
+// slow-disk stalls after heavy viewer sessions (OOM recover).
+const RECOVERY_WINDOW_MS = 120_000
 // Legal-notice acceptance is sticky for this long. Long enough to span the
 // portable thumb-drive viewing session, short enough to be re-prompted in a
 // truly new session a few days later.

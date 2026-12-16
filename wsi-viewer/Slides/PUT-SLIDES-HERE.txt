@@ -1,1 +1,1 @@
-Place whole-slide images in this folder (next to the three platform starters and the .wsi-usb support folder). You can remove this file.
+Place SVS, NDPI, TIF, TIFF or GTIFF files here. ZIP archives containing these formats are also supported.

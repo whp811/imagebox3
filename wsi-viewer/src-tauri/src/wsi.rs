@@ -42,38 +42,23 @@ fn display_name_from_source(source: &str) -> String {
   }
 }
 
-/// Same string shape as Electron `toWsiUrl` (for OpenSlide/fetch + Range).
+/// WebView2 maps the custom protocol to an HTTP origin on Windows.
 pub fn to_wsi_url(absolute_file_path: &str) -> String {
   let display_name = display_name_from_source(absolute_file_path);
   let name = urlencoding::encode(&display_name);
   let enc = URL_SAFE_NO_PAD.encode(absolute_file_path.as_bytes());
-  format!("wsi://local/{enc}?name={name}")
+  let origin = if cfg!(target_os = "windows") { "http://wsi.localhost" } else { "wsi://local" };
+  format!("{origin}/{enc}?name={name}")
 }
 
 fn parse_range_header(range_header: &str, size: u64) -> Option<(u64, u64)> {
-  if !range_header.starts_with("bytes=") {
+  let ranges = HttpRange::parse(range_header, size).ok()?;
+  let range = ranges.first()?;
+  if range.length == 0 || range.start >= size {
     return None;
   }
-  let re = regex::Regex::new(r"bytes=(\d*)-(\d*)").ok()?;
-  let m = re.captures(range_header)?;
-  let mut start = m.get(1)?.as_str().parse::<u64>().unwrap_or(0);
-  let end_part = m.get(2)?.as_str();
-  let mut end = if end_part.is_empty() {
-    size.saturating_sub(1)
-  } else {
-    end_part.parse::<u64>().ok()?
-  };
-  if m.get(1)?.as_str().is_empty() && !end_part.is_empty() {
-    let suffix = end_part.parse::<u64>().ok()?;
-    start = size.saturating_sub(suffix);
-    end = size.saturating_sub(1);
-  }
-  if end >= size {
-    end = size.saturating_sub(1);
-  }
-  if start > end {
-    return None;
-  }
+  let start = range.start;
+  let end = start.saturating_add(range.length - 1).min(size - 1);
   Some((start, end))
 }
 
@@ -163,6 +148,14 @@ fn get_response<B>(request: &http::Request<B>) -> Result<Response<Vec<u8>>, Stri
   get_plain_file_response(Path::new(&abs), range_hdr)
 }
 
+fn invalid_range_response(size: u64) -> Result<Response<Vec<u8>>, String> {
+  cors_builder(Response::builder().status(StatusCode::RANGE_NOT_SATISFIABLE))
+    .header(CONTENT_RANGE, format!("bytes */{size}"))
+    .header(ACCEPT_RANGES, "bytes")
+    .body(Vec::new())
+    .map_err(|e| e.to_string())
+}
+
 fn get_zip_response(
   zip_path: &str,
   entry_name: &str,
@@ -183,8 +176,9 @@ fn get_zip_response(
   }
   let file_size = entry.uncompressed_size;
   if let Some(rh) = range_hdr {
-    let pr = parse_range_header(rh, file_size).ok_or_else(|| "Bad range".to_string())?;
-    let (start, end) = pr;
+    let Some((start, end)) = parse_range_header(rh, file_size) else {
+      return invalid_range_response(file_size);
+    };
     let data = read_stored_zip_entry_range(&zp, entry_name, start, end).map_err(|e| e.to_string())?;
     return Ok(
       cors_builder(Response::builder().status(StatusCode::PARTIAL_CONTENT))
@@ -198,6 +192,9 @@ fn get_zip_response(
         .body(data)
         .unwrap(),
     );
+  }
+  if file_size == 0 {
+    return response_plain(StatusCode::OK, "");
   }
   if file_size > MAX_PLAIN_READ_ALL_BYTES {
     return response_plain(
@@ -234,34 +231,9 @@ fn get_plain_file_response(path: &Path, range_hdr: Option<&str>) -> Result<Respo
     );
   }
   if let Some(rh) = range_hdr {
-    let ranges = HttpRange::parse(rh, file_size).map_err(|_| "Bad range".to_string())?;
-    let r = ranges.get(0).ok_or_else(|| "Bad range".to_string())?;
-    if r.length == 0 {
-      return Err("Bad range".to_string());
-    }
-    if r.start >= file_size {
-      return Ok(
-        cors_builder(Response::builder().status(StatusCode::RANGE_NOT_SATISFIABLE))
-          .header(CONTENT_TYPE, "text/plain")
-          .header(CONTENT_RANGE, format!("bytes */{file_size}"))
-          .header(ACCEPT_RANGES, "bytes")
-          .body(vec![])
-          .unwrap(),
-      );
-    }
-    let start = r.start;
-    let raw_end = r.start.saturating_add(r.length).saturating_sub(1);
-    let end = raw_end.min(file_size - 1);
-    if start > end {
-      return Ok(
-        cors_builder(Response::builder().status(StatusCode::RANGE_NOT_SATISFIABLE))
-          .header(CONTENT_TYPE, "text/plain")
-          .header(CONTENT_RANGE, format!("bytes */{file_size}"))
-          .header(ACCEPT_RANGES, "bytes")
-          .body(vec![])
-          .unwrap(),
-      );
-    }
+    let Some((start, end)) = parse_range_header(rh, file_size) else {
+      return invalid_range_response(file_size);
+    };
     let len = (end - start + 1) as usize;
     let mut f = File::open(path).map_err(|e| e.to_string())?;
     f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;

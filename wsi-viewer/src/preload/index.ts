@@ -3,12 +3,17 @@ import type { PickSlidesFolderResult, ScannedSlide, SlidesInfo } from '../shared
 
 contextBridge.exposeInMainWorld('wsiApi', {
   platform: process.platform,
-  /** Fallback when an older preload bundle is still loaded — prefer named methods. */
-  invoke: (channel: string, ...args: unknown[]) =>
-    (ipcRenderer.invoke as (channel: string, ...args: unknown[]) => Promise<unknown>)(
-      channel,
-      ...args,
-    ),
+  windowControls: process.platform === 'win32' ? {
+    minimize: () => ipcRenderer.send('window:minimize'),
+    toggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
+    close: () => ipcRenderer.send('window:close'),
+    onMaximized: (update: (maximized: boolean) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, maximized: boolean) => update(maximized)
+      ipcRenderer.on('window:maximized', listener)
+      ipcRenderer.send('window:query')
+      return () => { ipcRenderer.off('window:maximized', listener) }
+    },
+  } : undefined,
   getInfo: () => ipcRenderer.invoke('slides:getInfo') as Promise<SlidesInfo>,
   rescan: () => ipcRenderer.invoke('slides:rescan') as Promise<ScannedSlide[]>,
   pickSlidesFolder: () =>
